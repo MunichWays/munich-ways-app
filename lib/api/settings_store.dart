@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:munich_ways/api/atomic_file.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:munich_ways/routing/routing_preferences.dart';
 import 'package:munich_ways/model/map_background.dart';
@@ -9,17 +10,22 @@ var settingsStore = SettingsStore();
 
 /// Persisted app settings (same pattern as [RecentSearchesStore]).
 class SettingsStore {
+  SettingsStore({Future<Directory> Function()? directoryProvider})
+      : _directoryProvider =
+            directoryProvider ?? getApplicationSupportDirectory;
+
   static const _fileName = 'settings.json';
   static const _legacyFileName = 'map_ui_prefs.json';
+  final Future<Directory> Function() _directoryProvider;
   Future<void> _updateQueue = Future<void>.value();
 
   Future<File> _getJsonFile() async {
-    final directory = await getApplicationSupportDirectory();
+    final directory = await _directoryProvider();
     return File('${directory.path}/$_fileName');
   }
 
   Future<SettingsData> load() async {
-    final directory = await getApplicationSupportDirectory();
+    final directory = await _directoryProvider();
     final file = File('${directory.path}/$_fileName');
     if (!file.existsSync()) {
       final legacy = File('${directory.path}/$_legacyFileName');
@@ -48,11 +54,14 @@ class SettingsStore {
     }
   }
 
-  Future<void> save(SettingsData data) async {
-    final file = await _getJsonFile();
-    await file.create(recursive: true);
-    await file.writeAsString(jsonEncode(data.toJson()));
-  }
+  /// Writes atomically: an app killed mid-write (e.g. in the background) must
+  /// not leave a truncated file that resets every setting on the next start.
+  Future<void> save(SettingsData data) => _writes.run(() async {
+        final file = await _getJsonFile();
+        await writeFileAtomically(file, jsonEncode(data.toJson()));
+      });
+
+  final _writes = SerialFileWrites();
 
   Future<void> saveMapSettings({
     required bool showZoomButtons,

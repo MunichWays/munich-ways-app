@@ -1437,14 +1437,26 @@ class MapScreenViewModel extends ChangeNotifier {
   }
 
   /// Recalculates the route from the current location to the current destination.
-  Future<bool> refreshRoute() {
+  Future<bool> refreshRoute() async =>
+      await recalculateRoute() == RouteRecalculation.updated;
+
+  /// Recalculates the route and reports why no new route was applied.
+  ///
+  /// During navigation the shown route, including an imported original
+  /// route, stays active until a new route has been calculated. A failed
+  /// attempt restores the previous plan so guidance can continue on it.
+  Future<RouteRecalculation> recalculateRoute() async {
+    if (destination == null) return RouteRecalculation.superseded;
+    final keepShownRoute = navigationStarted;
+    final previousRoute = route;
+    final previousStart = routeStart;
+    final previousStops = List<Place>.of(waypoints);
+    final previousPassedWaypointIndex = _lastPassedWaypointIndex;
+    final wasOriginalRoute = _originalRoute;
     // Manual refresh deliberately leaves original-route mode. The stored
     // snapshot remains immutable and can still be opened again.
     _originalRoute = false;
-    if (destination == null) {
-      return Future<bool>.value(false);
-    }
-    if (navigationStarted) {
+    if (keepShownRoute) {
       routeStart = null;
       if (_lastPassedWaypointIndex >= 0) {
         final passedCount =
@@ -1453,10 +1465,43 @@ class MapScreenViewModel extends ChangeNotifier {
       }
       _lastPassedWaypointIndex = -1;
       _routePlanRevision++;
+    }
+    // _requestRoute claims the next plan revision synchronously; any newer
+    // plan change ends this pending state without waiting for the network.
+    final revision = _routePlanRevision + 1;
+    _recalculationRevision = revision;
+    final ready = await _requestRoute(keepShownRoute: keepShownRoute);
+    if (_recalculationRevision == revision) {
+      _recalculationRevision = null;
+      if (!_disposed) notifyListeners();
+    }
+    if (ready) return RouteRecalculation.updated;
+    // A newer plan, variant or navigation end replaced this attempt.
+    if (_disposed || revision != _routePlanRevision || destination == null) {
+      return RouteRecalculation.superseded;
+    }
+    if (keepShownRoute) {
+      // Waypoint names and progress must keep matching the retained route.
+      routeStart = previousStart;
+      waypoints
+        ..clear()
+        ..addAll(previousStops);
+      _lastPassedWaypointIndex = previousPassedWaypointIndex;
+      _originalRoute = wasOriginalRoute;
+      route = previousRoute;
+      _routePlanRevision++;
+      _invalidateVariants();
       notifyListeners();
     }
-    return _requestRoute();
+    return RouteRecalculation.failed;
   }
+
+  int? _recalculationRevision;
+
+  /// Whether [recalculateRoute] is still working on the current plan, also
+  /// while the previous route remains shown during navigation.
+  bool get routeRecalculationPending =>
+      _recalculationRevision == _routePlanRevision;
 
   /// Records the furthest intermediate stop reached during this navigation.
   ///
@@ -1528,7 +1573,7 @@ class MapScreenViewModel extends ChangeNotifier {
     if (customStart == null && from == null) {
       _displayErrorMsg(
           'Keine Route, da kein aktueller Standort als Start vorhanden');
-      route = MapRoute(null, MapRouteState.ERROR);
+      if (!keepShownRoute) route = MapRoute(null, MapRouteState.ERROR);
       notifyListeners();
       return false;
     }
@@ -1682,6 +1727,18 @@ class MapScreenViewModel extends ChangeNotifier {
     this.route = MapRoute(null, MapRouteState.NO_ROUTE);
     notifyListeners();
   }
+}
+
+/// Outcome of [MapScreenViewModel.recalculateRoute].
+enum RouteRecalculation {
+  /// A new route is shown.
+  updated,
+
+  /// The calculation failed; the previous route and plan remain active.
+  failed,
+
+  /// A newer plan or navigation change replaced this attempt.
+  superseded,
 }
 
 enum LocationState {

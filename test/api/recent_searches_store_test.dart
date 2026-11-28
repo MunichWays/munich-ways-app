@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -59,6 +60,41 @@ void main() {
         .writeAsString('{"recentSearches":[]}');
     expect(await recent.load(), isEmpty);
     expect(await favorites.load(), isEmpty);
+  });
+
+  test('overlapping additions keep every destination', () async {
+    await recent.store([]);
+    final first = Place('First', const LatLng(48.11, 11.51));
+    final second = Place('Second', const LatLng(48.12, 11.52));
+    final third = Place('Third', const LatLng(48.13, 11.53));
+    await Future.wait(
+        [recent.add(first), recent.add(second), recent.add(third)]);
+    expect(await recent.load(), [third, second, first]);
+  });
+
+  test('an unawaited store is applied before a later addition', () async {
+    final kept = Place('Kept', const LatLng(48.14, 11.54));
+    final added = Place('Added', const LatLng(48.15, 11.55));
+    unawaited(recent.store([kept]));
+    await recent.add(added);
+    expect(await recent.load(), [added, kept]);
+  });
+
+  test('adding after the list file disappeared neither hangs nor fails',
+      () async {
+    await recent.load();
+    await File('${directory.path}/recentSearches.json').delete();
+    final destination = Place('Fresh', const LatLng(48.16, 11.56));
+    await recent.add(destination).timeout(const Duration(seconds: 5));
+    expect(await recent.load(), [destination]);
+  });
+
+  test('an unfinished temporary write keeps the previous list', () async {
+    final kept = Place('Kept', const LatLng(48.17, 11.57));
+    await recent.store([kept]);
+    await File('${directory.path}/recentSearches.json.tmp')
+        .writeAsString('{"recentSearches": [{"na');
+    expect(await recent.load(), [kept]);
   });
 
   test('completed store is immediately readable by a new reader', () async {

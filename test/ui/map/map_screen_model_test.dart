@@ -187,6 +187,16 @@ void main() {
       ),
       isTrue,
     );
+    // A 2 s platform delivery arriving slightly early must not be dropped,
+    // which would halve the rate again to about one fix every 4 s.
+    expect(
+      shouldAcceptTrackingUpdate(
+        energySaving: true,
+        previousUpdate: now,
+        currentUpdate: now.add(const Duration(milliseconds: 1950)),
+      ),
+      isTrue,
+    );
   });
 
   test('provides the energy saving announcement in both languages', () {

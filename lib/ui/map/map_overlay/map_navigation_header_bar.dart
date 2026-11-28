@@ -173,7 +173,11 @@ class MapNavigationHeaderBar extends StatelessWidget {
         : null;
     final destinationReached = guidanceDisplay?.isFinalDestination ?? false;
     final Widget stats;
-    switch (route.state) {
+    // A navigation refresh keeps the previous route active until a new one is
+    // ready; the header still shows the calculation and blocks another tap.
+    final routeState =
+        model.routeRecalculationPending ? MapRouteState.LOADING : route.state;
+    switch (routeState) {
       case MapRouteState.LOADING:
         stats = Text(
           context.l10n.isEnglish
@@ -204,7 +208,7 @@ class MapNavigationHeaderBar extends StatelessWidget {
         break;
     }
 
-    final refreshEnabled = route.state != MapRouteState.LOADING;
+    final refreshEnabled = routeState != MapRouteState.LOADING;
     final routeReadyToStart = route.state == MapRouteState.SHOWN &&
         route.route != null &&
         !model.navigationStarted;

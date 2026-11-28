@@ -42,6 +42,7 @@ class _SettingsStore extends SettingsStore {
 
 // Start speech now requires an actual fresh fix; route geometry alone is not GPS.
 class _NavigationFixGeolocator extends geo.GeolocatorPlatform {
+  final requestedSettings = <geo.LocationSettings?>[];
   @override
   Future<bool> isLocationServiceEnabled() async => true;
   @override
@@ -49,18 +50,20 @@ class _NavigationFixGeolocator extends geo.GeolocatorPlatform {
       geo.LocationPermission.whileInUse;
   @override
   Stream<geo.Position> getPositionStream(
-          {geo.LocationSettings? locationSettings}) =>
-      Stream.value(geo.Position(
-          latitude: 48.14,
-          longitude: 11.57,
-          timestamp: DateTime.now(),
-          accuracy: 5,
-          altitude: 0,
-          altitudeAccuracy: 0,
-          heading: 0,
-          headingAccuracy: 0,
-          speed: 0,
-          speedAccuracy: 0));
+      {geo.LocationSettings? locationSettings}) {
+    requestedSettings.add(locationSettings);
+    return Stream.value(geo.Position(
+        latitude: 48.14,
+        longitude: 11.57,
+        timestamp: DateTime.now(),
+        accuracy: 5,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0));
+  }
 }
 
 class _MapChoiceModel extends MapScreenViewModel {
@@ -185,7 +188,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       stubWakelock();
       final originalGeolocator = geo.GeolocatorPlatform.instance;
-      geo.GeolocatorPlatform.instance = _NavigationFixGeolocator();
+      final geolocator = _NavigationFixGeolocator();
+      geo.GeolocatorPlatform.instance = geolocator;
       addTearDown(() => geo.GeolocatorPlatform.instance = originalGeolocator);
       final originalSettings = settingsStore;
       settingsStore = _SettingsStore();
@@ -280,6 +284,16 @@ void main() {
       if (scenario == 'permission enables speech') {
         expect(spoken, isEmpty);
         expect(find.text('Navigations-Mitteilungen erlauben?'), findsOneWidget);
+        // Background tracking must not wait for the dialog or a later frame:
+        // a rider may lock the phone right after Start. Cancelling the old
+        // stream completes in the root zone, outside fake async time.
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+        expect(find.text('Navigations-Mitteilungen erlauben?'), findsOneWidget);
+        expect(
+            (geolocator.requestedSettings.last as geo.AndroidSettings)
+                .foregroundNotificationConfig,
+            isNotNull);
         await tester.tap(find.text('Weiter'));
         await tester.pump();
         await tester.pump();

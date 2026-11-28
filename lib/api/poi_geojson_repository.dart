@@ -25,9 +25,6 @@ class PoiGeoJsonRepository {
 
   final BaseCacheManager _cacheManager;
 
-  /// Removes the cached POIs so the next update stream downloads fresh data.
-  Future<void> removeCache(String url) => _cacheManager.removeFile(url);
-
   /// Emits cached POIs immediately, then a refreshed file when the weekly
   /// cache entry is stale. Download and parsing never participate in app start.
   Stream<Map<String, dynamic>> updates(String url, String description) async* {
@@ -36,32 +33,66 @@ class PoiGeoJsonRepository {
       withProgress: false,
     )) {
       if (response is! FileInfo) continue;
-      try {
-        final total = Stopwatch()..start();
-        final contents = await response.file.readAsString();
-        final readMilliseconds = total.elapsedMilliseconds;
-        // These files are small, while returning their nested GeoJSON maps
-        // from an isolate has intermittently stalled Android devices. Parsing
-        // locally avoids the isolate result copy and keeps all three optional
-        // POI streams independent from worker-isolate failures.
-        final geoJson = parsePoiFeatureCollection(contents);
-        total.stop();
-        log.d(
-          '$description POIs loaded: '
-          '${(geoJson['features'] as List<dynamic>).length} features, '
-          '${contents.length} chars in ${total.elapsedMilliseconds} ms '
-          '(read $readMilliseconds ms)',
-        );
-        yield geoJson;
-      } catch (error, stackTrace) {
-        // Keep listening: a stale malformed file may still be followed by a
-        // valid network response. Optional POIs must never affect the map.
-        log.w(
-          'Loading $description POIs failed',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
+      final geoJson = await _read(response, description);
+      if (geoJson != null) yield geoJson;
+    }
+  }
+
+  /// Downloads fresh POIs for an explicit reload.
+  ///
+  /// The cached file is replaced only by a successful download. Offline or on
+  /// a server error, the cached POIs are emitted instead, so a reload can never
+  /// leave the next offline start without them.
+  Stream<Map<String, dynamic>> reload(String url, String description) async* {
+    FileInfo? downloaded;
+    try {
+      downloaded = await _cacheManager.downloadFile(url);
+    } catch (error, stackTrace) {
+      log.w(
+        'Reloading $description POIs failed; keeping cached POIs',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    final geoJson =
+        downloaded == null ? null : await _read(downloaded, description);
+    if (geoJson != null) {
+      yield geoJson;
+    } else {
+      yield* updates(url, description);
+    }
+  }
+
+  Future<Map<String, dynamic>?> _read(
+    FileInfo response,
+    String description,
+  ) async {
+    try {
+      final total = Stopwatch()..start();
+      final contents = await response.file.readAsString();
+      final readMilliseconds = total.elapsedMilliseconds;
+      // These files are small, while returning their nested GeoJSON maps
+      // from an isolate has intermittently stalled Android devices. Parsing
+      // locally avoids the isolate result copy and keeps all three optional
+      // POI streams independent from worker-isolate failures.
+      final geoJson = parsePoiFeatureCollection(contents);
+      total.stop();
+      log.d(
+        '$description POIs loaded: '
+        '${(geoJson['features'] as List<dynamic>).length} features, '
+        '${contents.length} chars in ${total.elapsedMilliseconds} ms '
+        '(read $readMilliseconds ms)',
+      );
+      return geoJson;
+    } catch (error, stackTrace) {
+      // Keep listening: a stale malformed file may still be followed by a
+      // valid network response. Optional POIs must never affect the map.
+      log.w(
+        'Loading $description POIs failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
     }
   }
 

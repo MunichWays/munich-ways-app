@@ -175,6 +175,11 @@ CameraPosition navigationCameraPosition(
       tilt: navigationCameraTilt(model) ?? 0,
     );
 
+/// Thins out faster deliveries while saving energy.
+///
+/// The platform already delivers about every 2 s in this mode. Arrival times
+/// jitter, so the gate stays below that interval: a strict 2 s gate rejected
+/// every fix arriving slightly early and halved the rate again to about 4 s.
 @visibleForTesting
 bool shouldAcceptTrackingUpdate({
   required bool energySaving,
@@ -183,7 +188,8 @@ bool shouldAcceptTrackingUpdate({
 }) =>
     !energySaving ||
     previousUpdate == null ||
-    currentUpdate.difference(previousUpdate) >= const Duration(seconds: 2);
+    currentUpdate.difference(previousUpdate) >=
+        const Duration(milliseconds: 1500);
 
 @visibleForTesting
 String offRouteSpokenMessage({
@@ -2530,6 +2536,16 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
     // Deliver an elapsed warning before considering a resumed recalculation.
     _offRouteAnnouncement.retryIfDue();
+    // A failed recalculation keeps the previous route. Once the rider is back
+    // on it with usable guidance, the pending retry is obsolete; it would only
+    // replace a working route or exhaust the automatic attempts offline.
+    if (_automaticRerouteRetryAt != null &&
+        _hasFreshNavigationFix &&
+        _healthyOnRetainedRoute(model, routePosition, gpsPosition)) {
+      log.i('Back on the retained route; pending recalculation cancelled');
+      _cancelAutomaticRerouting(resetAttempts: false);
+      _initialGuidanceAnnouncementPending = true;
+    }
     // A committed off-route timer may expire during a stop or GPS outage.
     // Resume it on the next confirmed movement, rather than leaving a spent
     // timer and a committed flag that permanently block every recovery path.
@@ -2665,6 +2681,24 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
   }
 
+  bool _healthyOnRetainedRoute(
+    MapScreenViewModel model,
+    latlong2.LatLng routePosition,
+    Position gpsPosition,
+  ) =>
+      !_voiceGuidance.isOffRouteForRerouting(
+        routePosition,
+        horizontalAccuracyMeters: gpsPosition.accuracy,
+      ) &&
+      recoverableGuidanceStall(
+            _voiceGuidance.display(routePosition,
+                english: context.l10n.isEnglish),
+            voiceGuidanceAvailable: model.voiceGuidanceAvailable,
+            healthyMapProgress:
+                _voiceGuidance.hasHealthyMapProgress(routePosition),
+          ) ==
+          null;
+
   bool get _hasFreshNavigationFix {
     final position = _latestPosition;
     return position != null &&
@@ -2736,18 +2770,20 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           ? 'Recalculating route...'
           : 'Route wird neu berechnet...',
     );
-    final updated = await model.refreshRoute();
+    final result = await model.recalculateRoute();
     if (!mounted ||
         generation != _automaticRerouteGeneration ||
         !model.navigationStarted ||
         model.destination != destination) return;
     _automaticRerouteInFlight = false;
-    if (!updated && model.route.state != MapRouteState.ERROR) {
+    if (result == RouteRecalculation.superseded) {
       // A newer manual plan/variant superseded this request.
       _cancelAutomaticRerouting(resetAttempts: false);
       return;
     }
-    if (!updated) {
+    if (result == RouteRecalculation.failed) {
+      // The previous route remains active. Guidance resumes on it when the
+      // rider returns; otherwise the retry below recalculates again.
       _automaticRerouteRetryAt = DateTime.now().add(_automaticRerouteDelay);
       _announceNavigationStatus(
         model,
@@ -2958,6 +2994,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
     final started = await navigationStart;
     if (!mounted || !started) return;
+    // Switch to background-capable tracking (Android foreground service with
+    // wake lock, iOS background updates) before anything below waits for a
+    // camera animation, a dialog or a rendered frame. A rider who locks the
+    // phone right after Start renders no frames; without this, tracking stayed
+    // in foreground mode and the OS delayed fixes and speech after a while.
+    unawaited(_updateLocationStream(model));
     _navigationMotion.reset();
     _navigationCameraFollow.reset();
     _preserveNavigationZoom = false;
@@ -3719,6 +3761,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _scheduleCameraPersistence() {
     _cameraSaveTimer?.cancel();
+    // The following camera settles every few seconds during navigation; each
+    // save rewrites the whole settings file. Leaving the app still saves it.
+    if (mapViewModel.navigationStarted) return;
     _cameraSaveTimer = Timer(const Duration(seconds: 2), () {
       unawaited(_persistCameraPosition());
     });
@@ -4015,34 +4060,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   /// Identifies the current radl / gesamtnetz overlay set (not route/destination).
-  int _networkFingerprint(MapScreenViewModel model) {
-    final pl = model.polylines.toList()
-      ..sort((a, b) => (a.details?.munichwaysId ?? '')
-          .compareTo(b.details?.munichwaysId ?? ''));
-    var h = Object.hash(
-      model.loading,
-      model.isRadlvorrangnetzVisible,
-      model.isGesamtnetzVisible,
-      model.networkRevision,
-      pl.length,
-    );
-    for (final p in pl) {
-      final points = p.points;
-      h = Object.hash(
-        h,
-        p.details?.munichwaysId,
-        p.details?.cartoDbId,
-        p.details?.farbe,
-        p.details?.lastUpdated,
-        points?.length,
-        points?.firstOrNull?.latitude,
-        points?.firstOrNull?.longitude,
-        points?.lastOrNull?.latitude,
-        points?.lastOrNull?.longitude,
+  ///
+  /// The model replaces the network only together with a new
+  /// [MapScreenViewModel.networkRevision]. Overlay syncs run on every rebuild
+  /// (about every 2 s while riding), so copying, sorting and hashing every
+  /// polyline here would repeat the whole network's work without new data.
+  int _networkFingerprint(MapScreenViewModel model) => Object.hash(
+        model.loading,
+        model.isRadlvorrangnetzVisible,
+        model.isGesamtnetzVisible,
+        model.networkRevision,
       );
-    }
-    return h;
-  }
 
   int _routeFingerprint(MapScreenViewModel model) {
     final r = model.route.route;
@@ -4859,11 +4887,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _startDrinkingWaterLoad() {
+  void _startDrinkingWaterLoad({Stream<Map<String, dynamic>>? source}) {
     if (_drinkingWaterLoadStarted) return;
     _drinkingWaterLoadStarted = true;
     _drinkingWaterSubscription =
-        _poiGeoJsonRepository.drinkingWaterUpdates().listen(
+        (source ?? _poiGeoJsonRepository.drinkingWaterUpdates()).listen(
       (geoJson) {
         _drinkingWaterGeoJson = geoJson;
         if (!_firstDrinkingWaterData.isCompleted) {
@@ -4892,68 +4920,63 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _drinkingWaterSubscription = null;
     _drinkingWaterLoadStarted = false;
     _firstDrinkingWaterData = Completer<Map<String, dynamic>>();
-    try {
-      await _poiGeoJsonRepository.removeCache(
-        PoiGeoJsonRepository.drinkingWaterUrl,
-      );
-    } catch (error, stackTrace) {
-      log.w(
-        'Clearing drinking-water POI cache failed',
-        error: error,
-        stackTrace: stackTrace,
+    // The cache is replaced only after a successful download.
+    if (mounted) {
+      _startDrinkingWaterLoad(
+        source: _poiGeoJsonRepository.reload(
+          PoiGeoJsonRepository.drinkingWaterUrl,
+          'drinking-water',
+        ),
       );
     }
-    if (mounted) _startDrinkingWaterLoad();
   }
 
-  void _startPublicToiletsLoad() {
+  void _startPublicToiletsLoad({Stream<Map<String, dynamic>>? source}) {
     if (_publicToiletsLoadStarted) return;
     _publicToiletsLoadStarted = true;
     _publicToiletsSubscription =
-        _poiGeoJsonRepository.publicToiletsUpdates().listen(
-              (geoJson) {
-                _publicToiletsGeoJson = geoJson;
-                if (!_firstPublicToiletsData.isCompleted) {
-                  _firstPublicToiletsData.complete(geoJson);
-                }
-                _schedulePublicToiletsSync();
-              },
-              onError: (Object error, StackTrace stackTrace) => log.w(
-                'Public-toilet POI update failed',
-                error: error,
-                stackTrace: stackTrace,
-              ),
-              onDone: () {
-                _publicToiletsSubscription = null;
-                if (_publicToiletsGeoJson == null)
-                  _publicToiletsLoadStarted = false;
-              },
-            );
+        (source ?? _poiGeoJsonRepository.publicToiletsUpdates()).listen(
+      (geoJson) {
+        _publicToiletsGeoJson = geoJson;
+        if (!_firstPublicToiletsData.isCompleted) {
+          _firstPublicToiletsData.complete(geoJson);
+        }
+        _schedulePublicToiletsSync();
+      },
+      onError: (Object error, StackTrace stackTrace) => log.w(
+        'Public-toilet POI update failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
+      onDone: () {
+        _publicToiletsSubscription = null;
+        if (_publicToiletsGeoJson == null) _publicToiletsLoadStarted = false;
+      },
+    );
   }
 
-  void _startRepairStationsLoad() {
+  void _startRepairStationsLoad({Stream<Map<String, dynamic>>? source}) {
     if (_repairStationsLoadStarted) return;
     _repairStationsLoadStarted = true;
     _repairStationsSubscription =
-        _poiGeoJsonRepository.bicycleRepairStationsUpdates().listen(
-              (geoJson) {
-                _repairStationsGeoJson = geoJson;
-                if (!_firstRepairStationsData.isCompleted) {
-                  _firstRepairStationsData.complete(geoJson);
-                }
-                _scheduleRepairStationsSync();
-              },
-              onError: (Object error, StackTrace stackTrace) => log.w(
-                'Bicycle-repair-station POI update failed',
-                error: error,
-                stackTrace: stackTrace,
-              ),
-              onDone: () {
-                _repairStationsSubscription = null;
-                if (_repairStationsGeoJson == null)
-                  _repairStationsLoadStarted = false;
-              },
-            );
+        (source ?? _poiGeoJsonRepository.bicycleRepairStationsUpdates()).listen(
+      (geoJson) {
+        _repairStationsGeoJson = geoJson;
+        if (!_firstRepairStationsData.isCompleted) {
+          _firstRepairStationsData.complete(geoJson);
+        }
+        _scheduleRepairStationsSync();
+      },
+      onError: (Object error, StackTrace stackTrace) => log.w(
+        'Bicycle-repair-station POI update failed',
+        error: error,
+        stackTrace: stackTrace,
+      ),
+      onDone: () {
+        _repairStationsSubscription = null;
+        if (_repairStationsGeoJson == null) _repairStationsLoadStarted = false;
+      },
+    );
   }
 
   Future<void> _reloadPublicToilets() async {
@@ -4961,15 +4984,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _publicToiletsSubscription = null;
     _publicToiletsLoadStarted = false;
     _firstPublicToiletsData = Completer<Map<String, dynamic>>();
-    try {
-      await _poiGeoJsonRepository.removeCache(
-        PoiGeoJsonRepository.publicToiletsUrl,
+    if (mounted) {
+      _startPublicToiletsLoad(
+        source: _poiGeoJsonRepository.reload(
+          PoiGeoJsonRepository.publicToiletsUrl,
+          'public-toilet',
+        ),
       );
-    } catch (error, stackTrace) {
-      log.w('Clearing public-toilet POI cache failed',
-          error: error, stackTrace: stackTrace);
     }
-    if (mounted) _startPublicToiletsLoad();
   }
 
   Future<void> _reloadRepairStations() async {
@@ -4977,15 +4999,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _repairStationsSubscription = null;
     _repairStationsLoadStarted = false;
     _firstRepairStationsData = Completer<Map<String, dynamic>>();
-    try {
-      await _poiGeoJsonRepository.removeCache(
-        PoiGeoJsonRepository.bicycleRepairStationsUrl,
+    if (mounted) {
+      _startRepairStationsLoad(
+        source: _poiGeoJsonRepository.reload(
+          PoiGeoJsonRepository.bicycleRepairStationsUrl,
+          'bicycle-repair-station',
+        ),
       );
-    } catch (error, stackTrace) {
-      log.w('Clearing bicycle-repair-station POI cache failed',
-          error: error, stackTrace: stackTrace);
     }
-    if (mounted) _startRepairStationsLoad();
   }
 
   Future<void> _navigateToNearbyPoi(
