@@ -253,14 +253,17 @@ class RadlNaviApi
     );
     var spokenManeuvers = maneuvers;
     if (access.walkingStart != null) {
-      final firstWalkingManeuver = maneuvers.indexWhere(
+      // Search from the end: on a round trip the final walking access can
+      // start exactly where an outbound maneuver lies.
+      final firstWalkingManeuver = maneuvers.lastIndexWhere(
         (maneuver) =>
+            maneuver.type != 'arrive' &&
             const Distance().as(
-              LengthUnit.Meter,
-              maneuver.location,
-              access.walkingStart!,
-            ) <=
-            1,
+                  LengthUnit.Meter,
+                  maneuver.location,
+                  access.walkingStart!,
+                ) <=
+                1,
       );
       if (firstWalkingManeuver >= 0) {
         spokenManeuvers = maneuvers.sublist(0, firstWalkingManeuver);

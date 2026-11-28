@@ -137,6 +137,43 @@ void main() {
         'Hier im Kreisverkehr die dritte Ausfahrt nehmen, danach sofort rechts.');
   });
 
+  for (final english in [false, true]) {
+    test('roundabout exit is never announced as straight on ($english)', () {
+      // Karolinenplatz: RadlNavi reports the exit node as "exit rotary" with
+      // modifier "straight", the bearing change when leaving the circle.
+      final guidance = VoiceGuidance()
+        ..setRoute(_route([
+          RouteManeuver(
+              location: _at(100),
+              type: 'rotary',
+              modifier: 'right',
+              exit: 3,
+              roadName: 'Brienner Straße'),
+          RouteManeuver(
+              location: _at(229),
+              type: 'exit rotary',
+              modifier: 'straight',
+              exit: 3,
+              roadName: 'Brienner Straße',
+              wayType: RouteWayType.road),
+        ]));
+      expect(
+          guidance.update(_at(90), english: english),
+          english
+              ? 'Take exit 3 at the roundabout here.'
+              : 'Hier im Kreisverkehr die dritte Ausfahrt nehmen.');
+      // Ride through the circle within the progress matching window.
+      expect(guidance.update(_at(160), english: english), isNull);
+      expect(guidance.display(_at(220), english: english)?.text,
+          english ? 'Exit right here' : 'Hier rechts ausfahren');
+      expect(
+          guidance.update(_at(220), english: english),
+          english
+              ? 'Exit right, onto Brienner Straße here.'
+              : 'Hier rechts ausfahren, in Brienner Straße.');
+    });
+  }
+
   test('replaced route recovers after a suppressed late approach', () {
     final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
     expect(guidance.update(_at(70), english: false), isNull);

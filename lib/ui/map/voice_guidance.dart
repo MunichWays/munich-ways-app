@@ -2,6 +2,7 @@ import 'dart:math';
 import 'big_junction_guidance.dart';
 
 import 'package:latlong2/latlong.dart';
+import 'package:munich_ways/common/logger_setup.dart';
 import 'package:munich_ways/model/route.dart';
 import 'package:munich_ways/ui/map/navigation_remaining.dart';
 import 'package:munich_ways/ui/map/route_overlap.dart';
@@ -435,6 +436,7 @@ class VoiceGuidance {
   bool _initialRoutePositionPending = false;
   bool _wrongDirection = false;
   bool _wrongDirectionSpoken = false;
+  double? _travelBearing;
   NavigationRemaining? _remainingEstimate;
   DateTime? _lastGuidanceFixAt;
   DateTime? _gpsRecoveryUntil;
@@ -448,6 +450,12 @@ class VoiceGuidance {
   /// pass. Matching an earlier point must not be mistaken for forward travel.
   void updateTravelDirection(LatLng position, double? movementBearing,
       {LatLng? movementStart, bool directionConfirmed = true}) {
+    // Refreshed every fix: null while stationary or during direction recovery.
+    _travelBearing = directionConfirmed &&
+            movementBearing != null &&
+            movementBearing.isFinite
+        ? movementBearing
+        : null;
     final route = _route;
     if (route == null ||
         _bigJunction.quiet ||
@@ -493,6 +501,11 @@ class VoiceGuidance {
           return;
         }
       }
+      if (!_wrongDirection) {
+        log.i('Navigation: wrong direction detected, '
+            'deviation ${difference.round()} deg, '
+            'progress ${projection.distanceAlongRoute.round()} m');
+      }
       _wrongDirection = true;
     } else if (_wrongDirection &&
         (difference < 60 ||
@@ -504,6 +517,8 @@ class VoiceGuidance {
       // describe the approach from the wrong side. Clear the old warning once
       // an unambiguous match advances along the outgoing leg, even before the
       // movement tracker has travelled far enough to replace that bearing.
+      log.i('Navigation: wrong direction cleared, '
+          'progress ${projection.distanceAlongRoute.round()} m');
       _wrongDirection = false;
       _wrongDirectionSpoken = false;
       // The rider can have travelled backwards past already consumed turns.
@@ -524,6 +539,17 @@ class VoiceGuidance {
 
   /// Snapshot from the regular display pass, without another projection.
   NavigationRemaining? get remainingEstimate => _remainingEstimate;
+
+  /// Coordinate-free guidance state for local diagnostic logs.
+  String get guidanceDiagnostics {
+    final next = _index < _maneuvers.length ? _maneuvers[_index] : null;
+    final target = next == null
+        ? 'none'
+        : '${next.maneuver.type}/${next.maneuver.modifier ?? '-'} '
+            'at ${next.routeDistance.round()} m';
+    return 'progress ${_routeProgress.round()} m, next $target'
+        '${_wrongDirection ? ', wrong direction' : ''}';
+  }
 
   bool get finalDestinationReached => _finalDestinationReached;
 
@@ -587,6 +613,7 @@ class VoiceGuidance {
     _routeRecoveryPending = false;
     _wrongDirection = false;
     _wrongDirectionSpoken = false;
+    _travelBearing = null;
     _remainingEstimate = null;
     _intermediateDestinationNames =
         List<String?>.of(intermediateDestinationNames);
@@ -972,7 +999,7 @@ class VoiceGuidance {
           _routeProgress,
           isFinalDestination
               ? projection.distanceAlongRoute
-              : _arrivals[arrivalIndex].routeDistance);
+              : _progressAtIntermediateStop(position, _arrivals[arrivalIndex]));
       _routeRecoveryPending = false;
       return VoiceGuidanceDisplay(
         text: _arrivalDisplay(arrivalIndex, english),
@@ -995,6 +1022,14 @@ class VoiceGuidance {
     _routeProgress = max(_routeProgress, projection.distanceAlongRoute);
     if (_isOverlappingProgress(projection.distanceAlongRoute)) {
       _advancePastManeuvers(_routeProgress);
+      if (_overlappingJunction(position) case final next?) {
+        return VoiceGuidanceDisplay(
+          text: _formatLinkedDisplay(next.target,
+              english: english, remainingMeters: next.remaining),
+          type: next.target.maneuver.type,
+          modifier: next.target.maneuver.modifier,
+        );
+      }
       return VoiceGuidanceDisplay(
         text: english
             ? 'Outbound/return overlap - watch map'
@@ -1151,7 +1186,7 @@ class VoiceGuidance {
       _routeProgress = max(
           _routeProgress,
           _isIntermediateArrival(arrivalIndex)
-              ? _arrivals[arrivalIndex].routeDistance
+              ? _progressAtIntermediateStop(position, _arrivals[arrivalIndex])
               : projection.distanceAlongRoute);
       _routeRecoveryPending = false;
       return _arrivalAnnouncement(arrivalIndex, english);
@@ -1176,7 +1211,16 @@ class VoiceGuidance {
     _routeProgress = max(_routeProgress, projection.distanceAlongRoute);
     if (_isOverlappingProgress(projection.distanceAlongRoute)) {
       _advancePastManeuvers(_routeProgress);
-      if (_overlappingRouteWarningSpoken) return null;
+      if (_overlappingRouteWarningSpoken) {
+        // The general map warning comes first; a due junction prompt follows
+        // on the next fix while its 120/40 metre window is still open.
+        final next = _overlappingJunction(position);
+        return next == null
+            ? null
+            : _bigJunction.announce(
+                next.target.maneuver.bigJunction!, next.remaining,
+                english: english);
+      }
       _overlappingRouteWarningSpoken = true;
       return english
           ? 'Outbound and return routes are the same here. Watch the map.'
@@ -1394,6 +1438,12 @@ class VoiceGuidance {
                   arrivalProjection.distanceAlongRoute >
               arrivalDistanceMeters) return null;
         }
+        if (_isIntermediateArrival(index) &&
+            _arrivals[index].routeDistance -
+                    _progressAtIntermediateStop(position, _arrivals[index]) >
+                arrivalDistanceMeters) {
+          return null;
+        }
         return index;
       }
       // Intermediate destinations must be reached in their planned order.
@@ -1402,6 +1452,23 @@ class VoiceGuidance {
       return null;
     }
     return null;
+  }
+
+  /// Route progress of the rider at an intermediate stop, never beyond it.
+  ///
+  /// A stop at the end of a spur or hook can be within the straight-line
+  /// radius while the rider still has to travel there along the route.
+  /// Moving progress to the stop itself would put the actual position behind
+  /// the matching window, so a street used several times would be matched to
+  /// a later pass (including big junctions there). Without a reliable match,
+  /// the stop's own route position is kept as before.
+  double _progressAtIntermediateStop(LatLng position, _GuidanceManeuver stop) {
+    final along = _projectOntoRoute(_trackingRoute!.points, position,
+        minimumDistanceAlongRoute: _routeProgress,
+        preferEarlierWithinMeters: _projectionContinuityToleranceMeters);
+    return along.distanceFromRoute <= maximumRouteDistanceMeters
+        ? min(stop.routeDistance, along.distanceAlongRoute)
+        : stop.routeDistance;
   }
 
   bool _isIntermediateArrival(int index) => index < _intermediateArrivalCount;
@@ -1591,6 +1658,44 @@ class VoiceGuidance {
   bool _isOverlappingProgress(double progress) =>
       _overlappingRouteIntervals.any((interval) => interval.contains(progress));
 
+  /// The next big junction on an outbound/return overlap, when the current
+  /// pass is certain. Backend occurrences differ by direction, so a confirmed
+  /// travel bearing along the matched pass distinguishes outbound from return;
+  /// a later pass in the same direction must not lie within the local window.
+  /// Ordinary turns there remain map-only.
+  ({_GuidanceManeuver target, double remaining})? _overlappingJunction(
+      LatLng position) {
+    final route = _route;
+    final bearing = _travelBearing;
+    if (route == null || bearing == null || _index >= _maneuvers.length) {
+      return null;
+    }
+    final target = _maneuvers[_index];
+    final junction = target.maneuver.bigJunction;
+    if (junction == null || junction.contains(position)) return null;
+    // Local to established progress. The start-up match across the whole
+    // route stays ambiguous on an out-and-back route although progress
+    // already follows the earlier pass.
+    final local = _projectOntoRoute(route.points, position,
+        minimumDistanceAlongRoute: _routeProgress,
+        maximumDistanceAlongRoute: _routeProgress + _maximumProgressJumpMeters,
+        preferEarlierWithinMeters: _projectionContinuityToleranceMeters);
+    if (local.isAmbiguous ||
+        local.distanceFromRoute > maximumRouteDistanceMeters) return null;
+    final progress = local.distanceAlongRoute;
+    final remaining = junction.entryDistance - progress;
+    if (remaining < 0 ||
+        remaining > BigJunctionGuidance.firstAnnouncementDistanceMeters) {
+      return null;
+    }
+    final routeBearing = const Distance().bearing(
+      _pointAlongRoute(route.points, max(0, progress - 10)),
+      _pointAlongRoute(route.points, progress + 10),
+    );
+    if (((bearing - routeBearing + 540) % 360 - 180).abs() > 45) return null;
+    return (target: target, remaining: remaining);
+  }
+
   static List<_RouteInterval> _repeatedRouteIntervals(List<LatLng> points) {
     final repeatedKeys = repeatedRouteSegmentKeys(points);
     final intervals = <_RouteInterval>[];
@@ -1616,13 +1721,15 @@ class VoiceGuidance {
   }
 
   /// Removes only pairs of slight turns where the route continues in nearly
-  /// the same direction. Routing services can otherwise describe a slightly
-  /// offset cycle crossing as two turns instead of simply going straight.
+  /// the same direction. Routing services can otherwise describe a kerb-level
+  /// offset of a cycle crossing as two turns instead of simply going straight.
+  /// Longer jogs (Königsplatz 18 m, Balanstraße 21 m) move the rider to the
+  /// other side of a junction and must be announced.
   static List<_GuidanceManeuver> _withoutStraightOffsetPairs(
     List<LatLng> route,
     List<_GuidanceManeuver> maneuvers,
   ) {
-    const maximumGapMeters = 30.0;
+    const maximumGapMeters = 10.0;
     const sampleDistanceMeters = 12.0;
     const maximumHeadingChangeDegrees = 25.0;
     final result = <_GuidanceManeuver>[];
@@ -1902,6 +2009,9 @@ class VoiceGuidance {
       }
       return english ? 'enter roundabout' : 'in den Kreisverkehr';
     }
+    if (_isRoundaboutExit(maneuver)) {
+      return english ? 'exit right' : 'rechts ausfahren';
+    }
     return switch (maneuver.modifier) {
       'uturn' => english ? 'turn around' : 'wenden',
       'sharp right' => english ? 'sharp right' : 'scharf rechts',
@@ -1958,6 +2068,9 @@ class VoiceGuidance {
       }
       return english ? 'enter the roundabout' : 'in den Kreisverkehr einfahren';
     }
+    if (_isRoundaboutExit(maneuver)) {
+      return english ? 'exit right' : 'rechts ausfahren';
+    }
 
     final direction = switch (maneuver.modifier) {
       'uturn' => english ? 'turn around' : 'wenden',
@@ -1972,6 +2085,12 @@ class VoiceGuidance {
     };
     return direction;
   }
+
+  /// OSRM's modifier at a roundabout exit is only the small bearing change at
+  /// the exit node, often "straight". There is no straight-on in a roundabout:
+  /// the exit number was given on entry and leaving is always to the right.
+  static bool _isRoundaboutExit(RouteManeuver maneuver) =>
+      maneuver.type == 'exit roundabout' || maneuver.type == 'exit rotary';
 
   static String _germanOrdinal(int value) => switch (value) {
         1 => 'erste',

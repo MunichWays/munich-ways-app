@@ -202,6 +202,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('shows a failed export above the planner sheet', (tester) async {
+    final model = _AccessModel()
+      ..destination = Place('Ende', const LatLng(48.2, 11.6));
+    addTearDown(model.dispose);
+    await openPlanner(tester, model, _RoutesStore());
+    // Inconsistent stored response data must not fail silently.
+    model.showRoute(MapRoute(
+        CycleRoute(const [LatLng(48.1, 11.5), LatLng(48.2, 11.6)], 1000, 300,
+            transferResponse: const {'code': 'Ok', 'routes': []}),
+        MapRouteState.SHOWN));
+    await tester.pumpAndSettle();
+
+    await tester
+        .tap(find.widgetWithIcon(IconButton, Icons.file_download_outlined));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Export fehlgeschlagen'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Route'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final english in [false, true]) {
     for (final navigating in [false, true]) {
       testWidgets(

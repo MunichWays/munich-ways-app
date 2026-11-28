@@ -53,7 +53,9 @@ class MapNavigationHeaderBar extends StatelessWidget {
     if (maneuver.type == 'arrive') return Icons.location_on;
     if (maneuver.type == 'roundabout' ||
         maneuver.type == 'rotary' ||
-        maneuver.type == 'roundabout turn') {
+        maneuver.type == 'roundabout turn' ||
+        maneuver.type == 'exit roundabout' ||
+        maneuver.type == 'exit rotary') {
       return Icons.roundabout_right;
     }
     return switch (maneuver.modifier) {

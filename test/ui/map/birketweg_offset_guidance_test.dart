@@ -115,40 +115,50 @@ void main() {
     });
   }
 
+  // A perpendicular jog of about 11 m (default) or a kerb-level 5 m jog.
   CycleRoute offset(String firstType, String firstModifier, String secondType,
-          String secondModifier) =>
-      CycleRoute(
-        const [
-          LatLng(48.14, 11.57),
-          LatLng(48.1403, 11.57),
-          LatLng(48.1403, 11.57015),
-          LatLng(48.1406, 11.57015)
-        ],
-        78,
-        20,
-        maneuvers: [
-          RouteManeuver(
-              location: const LatLng(48.1403, 11.57),
-              type: firstType,
-              modifier: firstModifier),
-          RouteManeuver(
-              location: const LatLng(48.1403, 11.57015),
-              type: secondType,
-              modifier: secondModifier),
-        ],
-      );
+      String secondModifier,
+      {double jogLongitude = 11.57015}) {
+    final second = LatLng(48.1403, jogLongitude);
+    return CycleRoute(
+      [
+        const LatLng(48.14, 11.57),
+        const LatLng(48.1403, 11.57),
+        second,
+        LatLng(48.1406, jogLongitude)
+      ],
+      78,
+      20,
+      maneuvers: [
+        RouteManeuver(
+            location: const LatLng(48.1403, 11.57),
+            type: firstType,
+            modifier: firstModifier),
+        RouteManeuver(
+            location: second, type: secondType, modifier: secondModifier),
+      ],
+    );
+  }
 
-  test('still suppresses eligible opposite slight turns in either order', () {
-    for (final modifiers in [
-      ['slight right', 'slight left'],
-      ['slight left', 'slight right'],
-    ]) {
-      final route = offset('turn', modifiers[0], 'turn', modifiers[1]);
-      final guidance = VoiceGuidance()..setRoute(route);
-      expect(guidance.display(route.points.first, english: false), isNull);
-      expect(guidance.update(route.points.first, english: false), isNull);
-    }
-  });
+  for (final modifiers in [
+    ['slight right', 'slight left'],
+    ['slight left', 'slight right'],
+  ]) {
+    test('suppresses only a kerb-level opposite slight jog ($modifiers)', () {
+      final kerb = offset('turn', modifiers[0], 'turn', modifiers[1],
+          jogLongitude: 11.57007);
+      final kerbGuidance = VoiceGuidance()..setRoute(kerb);
+      expect(kerbGuidance.display(kerb.points.first, english: false), isNull);
+      expect(kerbGuidance.update(kerb.points.first, english: false), isNull);
+
+      // An 11 m jog moves the rider across a junction and is announced.
+      final jog = offset('turn', modifiers[0], 'turn', modifiers[1]);
+      final jogGuidance = VoiceGuidance()..setRoute(jog);
+      expect(jogGuidance.display(jog.points.first, english: false), isNotNull);
+      expect(jogGuidance.update(jog.maneuvers.first.location, english: false),
+          contains('danach sofort leicht'));
+    });
+  }
 
   test('preserves normal, sharp and non-turn maneuvers in short offsets', () {
     for (final pair in [

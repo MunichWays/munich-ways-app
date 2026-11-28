@@ -2381,6 +2381,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         speedMetersPerSecond: position.speed,
       );
       if (instruction != null) {
+        // Coordinate-free timing evidence for field tests (e.g. after stops).
+        log.i('Navigation instruction: "$instruction" '
+            '(${_voiceGuidance.guidanceDiagnostics}, '
+            'speed ${position.speed.toStringAsFixed(1)} m/s, '
+            'accuracy ${position.accuracy.toStringAsFixed(0)} m)');
         if (instruction.startsWith('Keine Ansage') ||
             instruction.startsWith('No directions')) {
           unawaited(_zoomOutAfterMissingDirections());

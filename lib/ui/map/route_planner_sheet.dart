@@ -347,12 +347,25 @@ class _RoutePlannerSheetState extends State<_RoutePlannerSheet> {
       await RouteTransferIo.export(transfer,
           origin:
               box == null ? null : box.localToGlobal(Offset.zero) & box.size);
-    } catch (_) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(_english
-                ? 'Export failed. Please retry.'
-                : 'Export fehlgeschlagen. Bitte erneut versuchen.')));
+    } catch (error, stackTrace) {
+      log.w('Route export failed', error: error, stackTrace: stackTrace);
+      if (!mounted) return;
+      // A SnackBar would be shown behind this modal sheet and stay unseen.
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(_english ? 'Export failed' : 'Export fehlgeschlagen'),
+          content: Text(_english
+              ? 'The route could not be exported. Please recalculate the route and try again.'
+              : 'Die Route konnte nicht exportiert werden. Bitte Route neu berechnen und erneut versuchen.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
     }
   }
 
