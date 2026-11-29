@@ -90,7 +90,13 @@ void main() {
     // Not where the first pass comes within 25 m of the stop but is still
     // far from it along the route.
     expect(arrival.single.key, greaterThanOrEqualTo(stopDistance - 25 - 4));
-    expect(spoken.values, contains('An der großen Kreuzung geradeaus fahren.'));
+    // Marsplatz follows 14 m after the exit (big_junction_close_exit_turn).
+    expect(
+        spoken.values,
+        containsAllInOrder([
+          'An der großen Kreuzung geradeaus fahren, danach sofort rechts.',
+          'Hier rechts abbiegen, auf Marsplatz.',
+        ]));
     expect(spoken.values.where((t) => t.startsWith('Keine Ansage')), isEmpty);
     expect(enteredJunction, isTrue);
     expect(voice.inBigJunction, isFalse);

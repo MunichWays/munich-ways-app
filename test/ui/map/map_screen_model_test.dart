@@ -199,6 +199,66 @@ void main() {
     );
   });
 
+  test('a missed turn is warned and recalculated sooner', () {
+    final missed = offRouteTiming(missedTurn: true);
+    expect(missed.announcement, const Duration(seconds: 3));
+    expect(missed.reroute, const Duration(seconds: 8));
+    // Deliberate detours and short excursions keep the quieter timing.
+    final other = offRouteTiming(missedTurn: false);
+    expect(other.announcement, const Duration(seconds: 10));
+    expect(other.reroute, const Duration(seconds: 20));
+  });
+
+  test('GPS warning names the signal problem, not the route (#269)', () {
+    expect(gpsSignalWarning(english: false), 'Kein GPS-Signal. Keine Ansagen.');
+    expect(
+        gpsSignalWarning(
+            english: false,
+            lastFixAge: const Duration(seconds: 40),
+            lastFixAccuracy: 8),
+        'Kein GPS-Signal. Keine Ansagen.');
+    expect(
+        gpsSignalWarning(
+            english: false,
+            lastFixAge: const Duration(seconds: 1),
+            lastFixAccuracy: 120),
+        'GPS-Signal zu ungenau. Keine Ansagen.');
+    expect(gpsSignalWarning(english: true), 'No GPS signal. No directions.');
+    for (final text in [
+      gpsSignalWarning(english: false),
+      gpsSignalWarning(
+          english: false, lastFixAge: Duration.zero, lastFixAccuracy: 120),
+    ]) {
+      expect(text, isNot(contains('Route')));
+    }
+  });
+
+  test('camera tilt matches within native rounding only', () {
+    expect(cameraTiltMatches(49.99, 50), isTrue);
+    expect(cameraTiltMatches(50, 50), isTrue);
+    expect(cameraTiltMatches(45, 50), isFalse);
+    expect(cameraTiltMatches(null, 0), isFalse);
+  });
+
+  test('a navigation location stream counts as silent after 20 s', () {
+    final now = DateTime(2026, 11, 29, 12);
+    bool silent({DateTime? lastFix, DateTime? startedAt}) =>
+        isLocationStreamSilent(
+            lastFix: lastFix,
+            streamStartedAt: startedAt,
+            now: now,
+            silence: const Duration(seconds: 20));
+    expect(silent(), isTrue);
+    expect(silent(lastFix: now.subtract(const Duration(seconds: 2))), isFalse);
+    expect(silent(lastFix: now.subtract(const Duration(seconds: 25))), isTrue);
+    // Before the first fix of a new stream, wait from its start; a restarted
+    // stream must not be restarted again right away.
+    expect(
+        silent(startedAt: now.subtract(const Duration(seconds: 5))), isFalse);
+    expect(
+        silent(startedAt: now.subtract(const Duration(seconds: 21))), isTrue);
+  });
+
   test('provides the energy saving announcement in both languages', () {
     expect(
       energySavingAnnouncement(false),

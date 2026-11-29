@@ -21,6 +21,26 @@
       }
     },
     {
+      "label": "Handy: Testbuild mit Logs vorbereiten",
+      "type": "process",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/tool/run_local_test_build.ps1",
+        "-PrepareOnly",
+        "-DiagnosticLogging"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "silent",
+        "panel": "shared",
+        "showReuseMessage": false
+      }
+    },
+    {
       "label": "Handy: Neuen lokalen Testbuild starten",
       "type": "shell",
       "command": "powershell",

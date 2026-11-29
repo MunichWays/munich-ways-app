@@ -1437,15 +1437,24 @@ class MapScreenViewModel extends ChangeNotifier {
   }
 
   /// Recalculates the route from the current location to the current destination.
-  Future<bool> refreshRoute() async =>
-      await recalculateRoute() == RouteRecalculation.updated;
+  Future<bool> refreshRoute({Position? startPosition}) async =>
+      await recalculateRoute(startPosition: startPosition) ==
+      RouteRecalculation.updated;
 
   /// Recalculates the route and reports why no new route was applied.
   ///
   /// During navigation the shown route, including an imported original
   /// route, stays active until a new route has been calculated. A failed
   /// attempt restores the previous plan so guidance can continue on it.
-  Future<RouteRecalculation> recalculateRoute() async {
+  ///
+  /// During navigation, [startPosition] should be the fresh navigation fix.
+  /// Without it a separate one-shot request may return a coarse or cached
+  /// location, e.g. from before turning, beside the cycle path.
+  ///
+  /// [urgent] marks an automatic recalculation while riding off the route; it
+  /// uses the shorter routing budgets, see [RoutingService.route].
+  Future<RouteRecalculation> recalculateRoute(
+      {Position? startPosition, bool urgent = false}) async {
     if (destination == null) return RouteRecalculation.superseded;
     final keepShownRoute = navigationStarted;
     final previousRoute = route;
@@ -1470,7 +1479,10 @@ class MapScreenViewModel extends ChangeNotifier {
     // plan change ends this pending state without waiting for the network.
     final revision = _routePlanRevision + 1;
     _recalculationRevision = revision;
-    final ready = await _requestRoute(keepShownRoute: keepShownRoute);
+    final ready = await _requestRoute(
+        startPosition: startPosition,
+        keepShownRoute: keepShownRoute,
+        urgent: urgent);
     if (_recalculationRevision == revision) {
       _recalculationRevision = null;
       if (!_disposed) notifyListeners();
@@ -1529,7 +1541,9 @@ class MapScreenViewModel extends ChangeNotifier {
   }
 
   Future<bool> _requestRoute(
-      {Position? startPosition, bool keepShownRoute = false}) async {
+      {Position? startPosition,
+      bool keepShownRoute = false,
+      bool urgent = false}) async {
     if (_originalRoute) return false;
     final to = destination;
     if (to == null || _disposed) return false;
@@ -1570,6 +1584,13 @@ class MapScreenViewModel extends ChangeNotifier {
     }
     if (_disposed || destination != to || revision != _routePlanRevision)
       return false;
+    if (customStart == null && from != null) {
+      // Coordinate-free evidence for misplaced route starts.
+      log.i('Route start: '
+          '${startPosition != null ? 'navigation fix' : 'one-shot fix'}, '
+          'accuracy ${from.accuracy.toStringAsFixed(0)} m, '
+          'age ${DateTime.now().difference(from.timestamp).inMilliseconds} ms');
+    }
     if (customStart == null && from == null) {
       _displayErrorMsg(
           'Keine Route, da kein aktueller Standort als Start vorhanden');
@@ -1583,7 +1604,9 @@ class MapScreenViewModel extends ChangeNotifier {
       to.latLng,
     ]);
     final ready = await _calculateVariant(variant, revision,
-        activate: true, keepShownRouteOnFailure: keepShownRoute);
+        activate: true,
+        keepShownRouteOnFailure: keepShownRoute,
+        urgent: urgent);
     if (_disposed || revision != _routePlanRevision) return false;
     // Preload comparisons while planning, after the selected route is usable.
     // Navigation switches always recalculate from live GPS; preloading both
@@ -1608,7 +1631,9 @@ class MapScreenViewModel extends ChangeNotifier {
   }
 
   Future<bool> _calculateVariant(RouteVariant variant, int revision,
-      {bool activate = false, bool keepShownRouteOnFailure = false}) {
+      {bool activate = false,
+      bool keepShownRouteOnFailure = false,
+      bool urgent = false}) {
     final cached = _variants[variant];
     if (cached?.state == MapRouteState.SHOWN) return Future.value(true);
     final pending = _variantRequests[variant];
@@ -1630,7 +1655,8 @@ class MapScreenViewModel extends ChangeNotifier {
                 : _routingMode,
             bRouterProfile: _bRouterProfile,
             direct: variant == RouteVariant.direct,
-            discovery: variant == RouteVariant.discovery);
+            discovery: variant == RouteVariant.discovery,
+            urgent: urgent);
         if (!isCurrent()) return false;
         target.route = value;
         target.state = MapRouteState.SHOWN;

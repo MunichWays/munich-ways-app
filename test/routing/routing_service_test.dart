@@ -175,6 +175,38 @@ void main() {
     expect(bRouter.calls, 1);
   });
 
+  test('an urgent recalculation uses the shorter budgets', () async {
+    final stalled = Completer<CycleRoute>();
+    final stalledFallback = Completer<CycleRoute>();
+    final service = RoutingService(
+      radlNavi: _FakeProvider(result: stalled.future),
+      bRouter: _FakeProvider(result: stalledFallback.future),
+      radlNaviCoverage: _FakeCoverage({munich, rosenheim}),
+      urgentRequestTimeout: const Duration(milliseconds: 10),
+      urgentBRouterRequestTimeout: const Duration(milliseconds: 10),
+    );
+    // The default budgets (20 s + 75 s) would keep this pending.
+    await expectLater(
+        service.route(const [munich, rosenheim],
+            mode: RoutingMode.automatic,
+            bRouterProfile: BRouterProfile.trekking,
+            urgent: true),
+        throwsA(isA<TimeoutException>()));
+
+    final quickFallback = _FakeProvider();
+    final fallbackService = RoutingService(
+      radlNavi: _FakeProvider(result: Completer<CycleRoute>().future),
+      bRouter: quickFallback,
+      radlNaviCoverage: _FakeCoverage({munich, rosenheim}),
+      urgentRequestTimeout: const Duration(milliseconds: 10),
+    );
+    await fallbackService.route(const [munich, rosenheim],
+        mode: RoutingMode.automatic,
+        bRouterProfile: BRouterProfile.trekking,
+        urgent: true);
+    expect(quickFallback.calls, 1);
+  });
+
   test(
       'persisted shortest and explicit direct use RadlNavi with fastbike fallback',
       () async {

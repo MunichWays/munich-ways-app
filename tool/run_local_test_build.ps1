@@ -2,6 +2,7 @@ param(
     [switch]$PrepareOnly,
     [switch]$BigJunctionPilot, # Compatibility with the previous pilot command.
     [switch]$DisableBigJunctionGuidance,
+    [switch]$DiagnosticLogging, # Device logs (info and above) in release/profile.
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$FlutterArguments
 )
@@ -30,11 +31,12 @@ if ($BigJunctionPilot -and $DisableBigJunctionGuidance) {
 $defineValues = @{ LOCAL_TEST_BUILD = [string]$testBuild }
 if ($DisableBigJunctionGuidance) { $defineValues.BIG_JUNCTION_GUIDANCE = 'false' }
 if ($BigJunctionPilot) { $defineValues.BIG_JUNCTION_GUIDANCE = 'true' }
+if ($DiagnosticLogging) { $defineValues.DIAGNOSTIC_LOGGING = 'true' }
 $defines = $defineValues | ConvertTo-Json
 [System.IO.File]::WriteAllText($definesFile, $defines, $utf8WithoutBom)
 [System.IO.File]::WriteAllText($counterFile, [string]$testBuild, $utf8WithoutBom)
 
-Write-Host "Lokaler Testbuild $testBuild vorbereitet."
+Write-Host "Lokaler Testbuild $testBuild vorbereitet$(if ($DiagnosticLogging) { ' (mit Diagnose-Logs)' })."
 if ($PrepareOnly) { return }
 
 $pinnedFlutterVersion = (Get-Content -LiteralPath (Join-Path $workspace '.fvmrc') -Raw |

@@ -24,4 +24,17 @@ void main() {
       'Version 3.1.21+61 · Android · Testbuild 3',
     );
   });
+
+  test('marks a local test build with diagnostic logging', () {
+    expect(
+      formatAppVersionLabel(
+        version: '3.2.4',
+        buildNumber: '101',
+        platform: 'Android',
+        testBuild: '132',
+        diagnosticLogging: true,
+      ),
+      'Version 3.2.4+101 · Android · Testbuild 132 · Logs',
+    );
+  });
 }

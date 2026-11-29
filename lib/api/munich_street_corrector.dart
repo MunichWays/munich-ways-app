@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:munich_ways/common/asset_text.dart';
 
 class MunichStreetCorrection {
   const MunichStreetCorrection({
@@ -22,7 +23,7 @@ class MunichStreetCorrector {
   final Future<List<String>> _streetNames;
 
   static Future<List<String>> _loadStreetNames(AssetBundle bundle) async {
-    final content = await bundle.loadString(_assetPath);
+    final content = await loadTextAsset(_assetPath, bundle: bundle);
     return content
         .split(RegExp(r'\r?\n'))
         .map((street) => street.trim())

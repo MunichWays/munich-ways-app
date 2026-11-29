@@ -87,6 +87,40 @@ void main() {
     expect(model.route.route, isNot(same(transfer.route)));
   });
 
+  test('navigation recalculation starts at the supplied live fix', () async {
+    final provider = _Provider();
+    final model = _Model(provider);
+    addTearDown(model.dispose);
+    model.setRoutePlan(
+        start: Place('Start', model.position),
+        stops: const [],
+        destination: Place('Ziel', const LatLng(48.15, 11.58)));
+    await _settle();
+    expect(await model.startNavigation(), isTrue);
+    // A one-shot request would return a coarse/cached location elsewhere,
+    // e.g. from before the rider turned around.
+    model.position = const LatLng(48.141, 11.571);
+    const live = LatLng(48.1425, 11.5735);
+    expect(
+        await model.recalculateRoute(
+            startPosition: Position(
+                latitude: live.latitude,
+                longitude: live.longitude,
+                timestamp: DateTime.now(),
+                accuracy: 6,
+                altitude: 0,
+                altitudeAccuracy: 0,
+                heading: 0,
+                headingAccuracy: 0,
+                speed: 4,
+                speedAccuracy: 0)),
+        RouteRecalculation.updated);
+    expect(model.route.route!.points.first, live);
+    // Without a live fix the existing one-shot fallback remains.
+    expect(await model.recalculateRoute(), RouteRecalculation.updated);
+    expect(model.route.route!.points.first, model.position);
+  });
+
   test('a newer plan supersedes a pending navigation recalculation', () async {
     final provider = _Provider();
     final model = _Model(provider);

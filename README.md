@@ -152,8 +152,13 @@ aliasPassword=<Password>
   Handy über `Stopp erzwingen` schließen. USB abziehen und die App über
   ihr Symbol frisch starten. App-Daten für normale Update-Tests behalten.
 - Bei Fehlern USB wieder anschließen und vor einem App-Neustart die Logs
-  mit `Straßentest: Logs einsammeln` sichern. App-Diagnoselogging in
-  Profile/Release benötigt eine gesonderte Konfiguration.
+  mit `Straßentest: Logs einsammeln` sichern. Normale Release-/Profile-Builds
+  loggen nichts. Für eine gezielte Log-Fahrt: `Straßentest: Vorbereiten`,
+  dann die lokale Konfiguration `munich-ways-app (release mode, Logs)` mit
+  dem Vorbereitungstask `Handy: Testbuild mit Logs vorbereiten` starten. Im
+  Info-Bereich erscheint `Testbuild N · Logs`. Diese Builds schreiben
+  zusätzlich eine Logdatei auf das Handy, weil der Android-Logpuffer nur die
+  letzten Minuten behält; `Straßentest: Logs einsammeln` holt sie mit ab.
 - Details zum lokalen Setup und zum bestehenden Skriptstart stehen in
   [CONTRIBUTING.md](CONTRIBUTING.md#local-phone-tests-in-vs-code).
 -----------

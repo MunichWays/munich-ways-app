@@ -189,6 +189,57 @@ void main() {
       controller.dispose();
     }
   });
+
+  testWidgets(
+      'automatic changes wait for the end of navigation, manual ones do not',
+      (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    var hour = 12;
+    final controller = AppThemeController(
+      store: _MemorySettingsStore(),
+      now: () => DateTime.utc(2026, 6, 21, hour),
+    );
+    try {
+      controller.startAutomaticUpdates();
+      controller.updateLocation(48.137, 11.575);
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      expect(controller.isDark, isFalse);
+
+      controller.holdAutomaticChanges(true);
+      // Sunset and low battery during the ride would recreate the map.
+      hour = 23;
+      controller.updateLocation(48.137, 11.575);
+      controller.setEnergySavingEnabled(true);
+      expect(controller.isDark, isFalse);
+      expect(controller.themeMode, ThemeMode.light);
+
+      // Navigation ends: the pending change applies once.
+      notifications = 0;
+      controller.holdAutomaticChanges(false);
+      expect(controller.isDark, isTrue);
+      expect(notifications, 1);
+      controller.holdAutomaticChanges(false);
+      expect(notifications, 1);
+
+      // An explicit choice during navigation applies immediately.
+      controller.setEnergySavingEnabled(false);
+      hour = 12;
+      controller.updateLocation(48.137, 11.575);
+      expect(controller.isDark, isFalse);
+      controller.holdAutomaticChanges(true);
+      controller.setPreference(AppThemePreference.dark);
+      expect(controller.isDark, isTrue);
+      controller.setPreference(AppThemePreference.automatic);
+      expect(controller.isDark, isFalse);
+      notifications = 0;
+      controller.holdAutomaticChanges(false);
+      expect(notifications, 0);
+    } finally {
+      controller.dispose();
+    }
+  });
 }
 
 class _MemorySettingsStore extends SettingsStore {

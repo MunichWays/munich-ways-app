@@ -3,6 +3,7 @@ import 'big_junction_guidance.dart';
 
 import 'package:latlong2/latlong.dart';
 import 'package:munich_ways/common/logger_setup.dart';
+import 'package:munich_ways/model/big_junction.dart';
 import 'package:munich_ways/model/route.dart';
 import 'package:munich_ways/ui/map/navigation_remaining.dart';
 import 'package:munich_ways/ui/map/route_overlap.dart';
@@ -293,6 +294,10 @@ class VoiceGuidance {
   // 2D. Keep matching local to the established progress so navigation does
   // not jump from the lower section to the section above it.
   static const double _maximumProgressJumpMeters = 120;
+
+  /// Matched progress before the reviewed exit boundary from which a turn
+  /// just beyond it may be announced while the crossing is still active.
+  static const double _junctionExitHandoverMeters = 5;
   static const double _projectionContinuityToleranceMeters = 6;
   static const double _ambiguousRouteSeparationMeters = 30;
 
@@ -396,6 +401,26 @@ class VoiceGuidance {
             horizontalAccuracyMeters: horizontalAccuracyMeters,
           ));
 
+  /// Whether leaving the route now most likely means a missed turn: a wrong
+  /// big-junction exit, or the last matched progress lies at a real turn
+  /// (from 30 m before to 50 m after it, as continuing straight past a turn
+  /// keeps the match near the corner). Leaving elsewhere, e.g. turning off a
+  /// straight section, is often deliberate and keeps the quieter timing.
+  bool leftRouteAtTurn() {
+    if (_bigJunction.wrongExit) return true;
+    if (_route == null || _bigJunction.quiet) return false;
+    for (final target in _maneuvers) {
+      final offset = _routeProgress - target.routeDistance;
+      if (offset >= -30 &&
+          offset <= 50 &&
+          target.maneuver.bigJunction == null &&
+          _isRealTurn(target.maneuver)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether [position] is close to any part of the route. This deliberately
   /// ignores the current guidance progress and is used only to recover after
   /// an off-route episode, where the rider may rejoin slightly behind the
@@ -436,6 +461,7 @@ class VoiceGuidance {
   bool _initialRoutePositionPending = false;
   bool _wrongDirection = false;
   bool _wrongDirectionSpoken = false;
+  _FixDiagnostics? _lastFix;
   double? _travelBearing;
   NavigationRemaining? _remainingEstimate;
   DateTime? _lastGuidanceFixAt;
@@ -517,8 +543,14 @@ class VoiceGuidance {
       // describe the approach from the wrong side. Clear the old warning once
       // an unambiguous match advances along the outgoing leg, even before the
       // movement tracker has travelled far enough to replace that bearing.
+      // Field test: cleared while waiting at a light on the way back. The
+      // reason distinguishes a matching bearing from apparent advance.
       log.i('Navigation: wrong direction cleared, '
-          'progress ${projection.distanceAlongRoute.round()} m');
+          'progress ${projection.distanceAlongRoute.round()} m, '
+          'reason ${difference < 60 ? 'bearing' : 'advance'}, '
+          'deviation ${difference.round()} deg, '
+          'origin ${usableOrigin ? '${originProgress?.round()} m' : '-'}, '
+          'from route ${projection.distanceFromRoute.toStringAsFixed(1)} m');
       _wrongDirection = false;
       _wrongDirectionSpoken = false;
       // The rider can have travelled backwards past already consumed turns.
@@ -549,6 +581,49 @@ class VoiceGuidance {
             'at ${next.routeDistance.round()} m';
     return 'progress ${_routeProgress.round()} m, next $target'
         '${_wrongDirection ? ', wrong direction' : ''}';
+  }
+
+  /// Coordinate-free match of the last [update] while the next maneuver is
+  /// close, for diagnostic builds: shows progress jumps, lag and late prompts.
+  String? approachDiagnostics({double withinMeters = 80}) {
+    final fix = _lastFix;
+    if (fix == null || _index >= _maneuvers.length) return null;
+    final target = _maneuvers[_index];
+    final remaining = target.routeDistance - fix.measured;
+    if (remaining > withinMeters || remaining < -30) return null;
+    final predicted = fix.predicted;
+    return 'measured ${fix.measured.round()} m, '
+        'predicted ${predicted == null ? '-' : '${predicted.round()} m'}, '
+        'from route ${fix.fromRoute.toStringAsFixed(1)} m'
+        '${fix.ambiguous ? ', ambiguous' : ''}, '
+        'next ${target.maneuver.type}/${target.maneuver.modifier ?? '-'} '
+        'at ${target.routeDistance.round()} m'
+        '${_nowSpoken ? ', now spoken' : ''}'
+        '${_wrongDirection ? ', wrong direction' : ''}';
+  }
+
+  /// Coordinate-free summary of a newly set route: how far its start lies
+  /// from [position] and which maneuvers guidance will announce, with names.
+  String routeDiagnostics(LatLng position) {
+    final route = _route;
+    if (route == null || route.points.length < 2) {
+      return 'no voice guidance';
+    }
+    final start = const Distance(roundResult: false)
+        .distance(position, route.points.first);
+    final projection = _projectOntoRoute(route.points, position);
+    final maneuvers = _maneuvers.map((target) {
+      final maneuver = target.maneuver;
+      final name = maneuver.roadName.isEmpty ? '' : ' "${maneuver.roadName}"';
+      return '${maneuver.bigJunction != null ? 'junction ' : ''}'
+          '${maneuver.type}/${maneuver.modifier ?? '-'} '
+          'at ${target.routeDistance.round()} m$name';
+    }).join('; ');
+    return '${_routeLength(route.points).round()} m, '
+        'start ${start.toStringAsFixed(1)} m away, '
+        'position ${projection.distanceFromRoute.toStringAsFixed(1)} m '
+        'from route at ${projection.distanceAlongRoute.round()} m, '
+        'maneuvers: ${maneuvers.isEmpty ? 'none' : maneuvers}';
   }
 
   bool get finalDestinationReached => _finalDestinationReached;
@@ -753,24 +828,7 @@ class VoiceGuidance {
     }
     final turns = upcoming
         .takeWhile((target) => target.maneuver.bigJunction == null)
-        .where((target) {
-          final maneuver = target.maneuver;
-          if (maneuver.type == 'exit roundabout' ||
-              maneuver.type == 'exit rotary' ||
-              maneuver.type == 'notification') return false;
-          return maneuver.type == 'roundabout' ||
-              maneuver.type == 'rotary' ||
-              maneuver.type == 'roundabout turn' ||
-              const {
-                'left',
-                'right',
-                'slight left',
-                'slight right',
-                'sharp left',
-                'sharp right',
-                'uturn',
-              }.contains(maneuver.modifier);
-        })
+        .where((target) => _isRealTurn(target.maneuver))
         .take(2)
         .toList();
     if (turns.isEmpty) return null;
@@ -971,6 +1029,29 @@ class VoiceGuidance {
     }
     _remainingEstimate = null;
     if (_bigJunction.active case final junction?) {
+      if (_junctionExitTarget(position) case final handover?) {
+        // At the exit, show what follows it, as after confirmed exit. A
+        // poor fix can confirm the exit only after the turn has been taken.
+        final travelled = _predictedDistanceAlongRoute(
+            handover.measured, speedMetersPerSecond);
+        var index = handover.index;
+        while (index < _maneuvers.length &&
+            _maneuvers[index].routeDistance - travelled < -5) {
+          index++;
+        }
+        // Nothing but the destination follows: as on any final straight.
+        if (index >= _maneuvers.length) return null;
+        final target = _maneuvers[index];
+        if (target.maneuver.bigJunction == null) {
+          return VoiceGuidanceDisplay(
+            text: _formatDisplay(target.maneuver,
+                english: english,
+                remainingMeters: target.routeDistance - travelled),
+            type: target.maneuver.type,
+            modifier: target.maneuver.modifier,
+          );
+        }
+      }
       return VoiceGuidanceDisplay(
           text: _bigJunction.checkpointDisplay(english) ??
               junction.displayAction(english),
@@ -1126,7 +1207,7 @@ class VoiceGuidance {
         return _formatSpokenManeuver(target,
             english: english, distanceMeters: _roundedDistance(distance));
       }
-      return _bigJunction.announce(junction, distance,
+      return _announceJunction(junction, distance,
           english: english, repeat: repeat);
     }
     if (remaining < -5 || target.maneuver.type == 'arrive') return null;
@@ -1160,10 +1241,15 @@ class VoiceGuidance {
     required bool english,
     double speedMetersPerSecond = 0,
   }) {
+    _lastFix = null;
     final checkpoint = _bigJunction.takeCheckpointInstruction(english);
     if (checkpoint != null) return checkpoint;
     final route = _route;
-    if (route == null || _bigJunction.quiet) return null;
+    if (route == null) return null;
+    if (_bigJunction.quiet) {
+      return _junctionExitHandover(position,
+          english: english, speedMetersPerSecond: speedMetersPerSecond);
+    }
     if (_finalDestinationReached) {
       final finalIndex = _arrivals.length - 1;
       if (finalIndex >= 0 && _spokenArrivals.add(finalIndex)) {
@@ -1172,6 +1258,7 @@ class VoiceGuidance {
       return null;
     }
     final projection = _projectionAtCurrentProgress(position);
+    _lastFix = _FixDiagnostics(projection);
     if (projection.isAmbiguous &&
         !_isOverlappingProgress(projection.distanceAlongRoute)) {
       _recordAmbiguousProgress(projection);
@@ -1217,7 +1304,7 @@ class VoiceGuidance {
         final next = _overlappingJunction(position);
         return next == null
             ? null
-            : _bigJunction.announce(
+            : _announceJunction(
                 next.target.maneuver.bigJunction!, next.remaining,
                 english: english);
       }
@@ -1234,6 +1321,7 @@ class VoiceGuidance {
       additionalSeconds: speechLeadSeconds,
       maximumMeters: maximumSpeechLookAheadMeters,
     );
+    _lastFix = _FixDiagnostics(projection, predicted: travelled);
     _advancePastManeuvers(travelled,
         measuredDistance: projection.distanceAlongRoute);
     int? nextArrivalIndex;
@@ -1261,7 +1349,7 @@ class VoiceGuidance {
     final target = _maneuvers[_index];
     final remaining = target.routeDistance - travelled;
     if (target.maneuver.bigJunction case final junction?) {
-      return _bigJunction.announce(
+      return _announceJunction(
               junction, junction.entryDistance - projection.distanceAlongRoute,
               english: english) ??
           _straightReminder(travelled, target.routeDistance, 'maneuver:$_index',
@@ -1589,12 +1677,99 @@ class VoiceGuidance {
     return text[0].toLowerCase() + text.substring(1);
   }
 
+  /// The ordinary maneuver following [junction] within the linked distance
+  /// of its reviewed exit boundary (not of its entry), as a connector phrase.
+  String? _afterJunction(RouteBigJunction junction, bool english) {
+    final index = _maneuvers.indexWhere(
+        (target) => identical(target.maneuver.bigJunction, junction));
+    if (index < 0 || index + 1 >= _maneuvers.length) return null;
+    final next = _maneuvers[index + 1];
+    final gap = next.routeDistance - junction.exitDistance;
+    if (next.maneuver.bigJunction != null ||
+        !_isRealTurn(next.maneuver) ||
+        gap < 0 ||
+        gap > linkedManeuverDistanceMeters + 0.01) return null;
+    final connector = gap <= closeManeuverDistanceMeters + 0.01
+        ? (english ? 'then immediately' : 'danach sofort')
+        : (english ? 'then' : 'danach');
+    return '$connector ${_followingAction(next.maneuver, english)}';
+  }
+
+  /// Big junction advance prompt, linked to a turn just beyond its exit. While
+  /// the crossing is active, guidance is quiet; that turn otherwise comes as a
+  /// surprise right after the macro.
+  String? _announceJunction(RouteBigJunction junction, double remaining,
+      {required bool english, bool repeat = false}) {
+    final text = _bigJunction.announce(junction, remaining,
+        english: english, repeat: repeat);
+    final following = _afterJunction(junction, english);
+    if (text == null || following == null) return text;
+    return '${text.replaceFirst(RegExp(r'[.!?]+$'), '')}, $following.';
+  }
+
+  /// The ordinary maneuver after the active big junction, once the rider has
+  /// reached its exit. Exit confirmation needs two fixes clearly outside the
+  /// reviewed area (8-15 m), which lies beyond a turn close to the boundary.
+  ({int index, double measured})? _junctionExitTarget(LatLng position) {
+    final junction = _bigJunction.active;
+    final route = _trackingRoute;
+    if (junction == null ||
+        route == null ||
+        _route == null ||
+        _wrongDirection ||
+        _finalDestinationReached) return null;
+    final projection = _projectOntoRoute(route.points, position,
+        minimumDistanceAlongRoute: max(0, junction.entryDistance - 15),
+        maximumDistanceAlongRoute: junction.exitDistance + 120);
+    // Near the planned exit only: leaving by another arm must not trigger the
+    // planned turn; that case stays with the wrong-exit check.
+    if (projection.isAmbiguous ||
+        projection.distanceFromRoute > 15 ||
+        projection.distanceAlongRoute <
+            junction.exitDistance - _junctionExitHandoverMeters ||
+        const Distance().as(LengthUnit.Meter, position, junction.exit) > 25)
+      return null;
+    var index = _index;
+    while (index < _maneuvers.length &&
+        _maneuvers[index].routeDistance <= junction.exitDistance) {
+      index++;
+    }
+    // Straight continuations keep the normal flow after confirmed exit.
+    if (index >= _maneuvers.length ||
+        _maneuvers[index].maneuver.bigJunction != null ||
+        !_isRealTurn(_maneuvers[index].maneuver)) return null;
+    return (index: index, measured: projection.distanceAlongRoute);
+  }
+
+  String? _junctionExitHandover(LatLng position,
+      {required bool english, required double speedMetersPerSecond}) {
+    final handover = _junctionExitTarget(position);
+    if (handover == null) return null;
+    final target = _maneuvers[handover.index];
+    final remaining = target.routeDistance -
+        _predictedDistanceAlongRoute(handover.measured, speedMetersPerSecond,
+            additionalSeconds: speechLeadSeconds,
+            maximumMeters: maximumSpeechLookAheadMeters);
+    if (remaining < -5 || remaining > nowDistanceMeters) return null;
+    while (_index < handover.index) {
+      _next();
+    }
+    if (_nowSpoken) return null;
+    _nowSpoken = true;
+    // The linked macro prompt already served as this turn's approach.
+    _approachSpoken = true;
+    return _formatSpokenManeuver(target, english: english, now: true);
+  }
+
   String _formatLinkedDisplay(_GuidanceManeuver target,
       {required bool english, required double remainingMeters}) {
     final first = _formatDisplay(target.maneuver,
         english: english, remainingMeters: remainingMeters);
-    if (target.maneuver.bigJunction != null || _index + 1 >= _maneuvers.length)
-      return first;
+    if (target.maneuver.bigJunction case final junction?) {
+      final following = _afterJunction(junction, english);
+      return following == null ? first : '$first, $following';
+    }
+    if (_index + 1 >= _maneuvers.length) return first;
     final next = _maneuvers[_index + 1];
     final gap = next.routeDistance - target.routeDistance;
     if (gap <= 0 || gap > linkedManeuverDistanceMeters + 0.01) return first;
@@ -1644,6 +1819,26 @@ class VoiceGuidance {
       maximumMeters ?? maximumLookAheadMeters,
     );
     return measuredDistance + lookAhead;
+  }
+
+  /// A change of direction, not a straight continuation, notification or
+  /// way-type-only transition.
+  static bool _isRealTurn(RouteManeuver maneuver) {
+    if (maneuver.type == 'exit roundabout' ||
+        maneuver.type == 'exit rotary' ||
+        maneuver.type == 'notification') return false;
+    return maneuver.type == 'roundabout' ||
+        maneuver.type == 'rotary' ||
+        maneuver.type == 'roundabout turn' ||
+        const {
+          'left',
+          'right',
+          'slight left',
+          'slight right',
+          'sharp left',
+          'sharp right',
+          'uturn',
+        }.contains(maneuver.modifier);
   }
 
   static bool _isRelevant(RouteManeuver maneuver) =>
@@ -2196,6 +2391,18 @@ class VoiceGuidance {
       bearing: selected.bearing,
     );
   }
+}
+
+class _FixDiagnostics {
+  _FixDiagnostics(_RouteProjection projection, {this.predicted})
+      : measured = projection.distanceAlongRoute,
+        fromRoute = projection.distanceFromRoute,
+        ambiguous = projection.isAmbiguous;
+
+  final double measured;
+  final double fromRoute;
+  final bool ambiguous;
+  final double? predicted;
 }
 
 class _GuidanceManeuver {

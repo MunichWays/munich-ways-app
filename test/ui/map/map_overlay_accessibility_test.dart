@@ -112,6 +112,28 @@ void main() {
     );
   });
 
+  test('a missed turn is named as such, shortened when repeated', () {
+    String message({required bool first, bool english = false}) =>
+        offRouteSpokenMessage(
+            english: english,
+            automaticRerouting: true,
+            firstAnnouncement: first,
+            missedTurn: true);
+    expect(message(first: true), 'Abbiegung verpasst. Neuberechnung folgt.');
+    expect(message(first: false), 'Abbiegung verpasst.');
+    expect(message(first: true, english: true),
+        'Missed turn. Recalculation follows.');
+    // The last automatic attempt keeps its explicit pause notice.
+    expect(
+        offRouteSpokenMessage(
+            english: false,
+            automaticRerouting: true,
+            firstAnnouncement: false,
+            lastAutomaticAnnouncement: true,
+            missedTurn: true),
+        startsWith('Letzte automatische Neuberechnung'));
+  });
+
   testWidgets('left-side controls include the position button', (tester) async {
     final model = _LeftMapScreenViewModel();
     final bearing = ValueNotifier<double>(0);

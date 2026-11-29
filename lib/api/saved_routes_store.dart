@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'package:munich_ways/common/logger_setup.dart';
 import 'package:munich_ways/model/saved_route.dart';
 import 'package:munich_ways/model/route_transfer.dart';
 import 'package:path_provider/path_provider.dart';
@@ -32,9 +33,19 @@ class SavedRoutesStore {
     final file = await _file();
     if (!file.existsSync()) return [];
     final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-    return (json['routes'] as List<dynamic>? ?? const [])
-        .map((entry) => SavedRoute.fromJson(entry as Map<String, dynamic>))
-        .toList();
+    // One damaged entry must not hide every saved route or block saving new
+    // ones, since add() starts from this list. It is skipped and dropped on
+    // the next save.
+    final routes = <SavedRoute>[];
+    for (final entry in json['routes'] as List<dynamic>? ?? const []) {
+      try {
+        routes.add(SavedRoute.fromJson(entry as Map<String, dynamic>));
+      } catch (error, stackTrace) {
+        log.w('Skipping unreadable saved route',
+            error: error, stackTrace: stackTrace);
+      }
+    }
+    return routes;
   }
 
   /// Read only the selected snapshot; listing saved routes stays lightweight.

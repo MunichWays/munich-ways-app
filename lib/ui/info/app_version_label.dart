@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:munich_ways/common/logger_setup.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 const localTestBuild = String.fromEnvironment('LOCAL_TEST_BUILD');
@@ -11,6 +12,7 @@ Future<String> loadAppVersionLabel() async {
     buildNumber: info.buildNumber,
     platform: Platform.isIOS ? 'iOS' : 'Android',
     testBuild: localTestBuild,
+    diagnosticLogging: diagnosticLogging,
   );
 }
 
@@ -19,7 +21,9 @@ String formatAppVersionLabel({
   required String buildNumber,
   required String platform,
   String testBuild = '',
+  bool diagnosticLogging = false,
 }) {
   final testBuildLabel = testBuild.isEmpty ? '' : ' · Testbuild $testBuild';
-  return 'Version $version+$buildNumber · $platform$testBuildLabel';
+  final loggingLabel = diagnosticLogging ? ' · Logs' : '';
+  return 'Version $version+$buildNumber · $platform$testBuildLabel$loggingLabel';
 }

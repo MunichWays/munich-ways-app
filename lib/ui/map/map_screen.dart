@@ -20,6 +20,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:munich_ways/api/recent_searches_store.dart';
 import 'package:munich_ways/api/settings_store.dart';
 import 'package:munich_ways/api/poi_geojson_repository.dart';
+import 'package:munich_ways/common/asset_text.dart';
 import 'package:munich_ways/common/logger_setup.dart';
 import 'package:munich_ways/localization/app_localizations.dart';
 import 'package:munich_ways/model/street_details.dart';
@@ -191,12 +192,32 @@ bool shouldAcceptTrackingUpdate({
     currentUpdate.difference(previousUpdate) >=
         const Duration(milliseconds: 1500);
 
+/// Native tilt values come back slightly off or clamped. Exact equality then
+/// never matched, and a standing rider got a camera move on every fix.
+@visibleForTesting
+bool cameraTiltMatches(double? current, double target) =>
+    current != null && (current - target).abs() < 0.1;
+
+/// True when no fix arrived for [silence], measured from the last accepted
+/// fix or, before the first one, from the start of the stream.
+@visibleForTesting
+bool isLocationStreamSilent({
+  required DateTime? lastFix,
+  required DateTime? streamStartedAt,
+  required DateTime now,
+  required Duration silence,
+}) {
+  final last = lastFix ?? streamStartedAt;
+  return last == null || now.difference(last) >= silence;
+}
+
 @visibleForTesting
 String offRouteSpokenMessage({
   required bool english,
   required bool automaticRerouting,
   required bool firstAnnouncement,
   bool lastAutomaticAnnouncement = false,
+  bool missedTurn = false,
 }) {
   if (lastAutomaticAnnouncement) {
     return english
@@ -205,14 +226,55 @@ String offRouteSpokenMessage({
         : 'Letzte automatische Neuberechnung in Kürze. Keine weiteren '
             'Ansagen außerhalb der Route.';
   }
-  if (english) {
-    return firstAnnouncement && automaticRerouting
-        ? 'Off route. Recalculation follows.'
-        : 'Off route.';
+  final follows = firstAnnouncement && automaticRerouting;
+  if (missedTurn) {
+    if (english) {
+      return follows ? 'Missed turn. Recalculation follows.' : 'Missed turn.';
+    }
+    return follows
+        ? 'Abbiegung verpasst. Neuberechnung folgt.'
+        : 'Abbiegung verpasst.';
   }
-  return firstAnnouncement && automaticRerouting
-      ? 'Route verlassen. Neuberechnung folgt.'
-      : 'Route verlassen.';
+  if (english) {
+    return follows ? 'Off route. Recalculation follows.' : 'Off route.';
+  }
+  return follows ? 'Route verlassen. Neuberechnung folgt.' : 'Route verlassen.';
+}
+
+/// Leaving the route at a turn is almost always a mistake: warn and
+/// recalculate quickly so the rider can still turn back. Elsewhere, leaving
+/// is often deliberate (another street, a short detour across a square), so
+/// the longer delays avoid needless warnings and recalculations.
+@visibleForTesting
+({Duration announcement, Duration reroute})
+    offRouteTiming({required bool missedTurn}) => missedTurn
+        ? (
+            announcement: const Duration(seconds: 3),
+            reroute: const Duration(seconds: 8)
+          )
+        : (
+            announcement: const Duration(seconds: 10),
+            reroute: const Duration(seconds: 20)
+          );
+
+/// The GPS warning fires only after 30 s without a usable fix. Off-route
+/// detection needs such a fix, so this is a signal problem, not the route.
+/// Recent but imprecise fixes are reported as such.
+@visibleForTesting
+String gpsSignalWarning(
+    {required bool english, Duration? lastFixAge, double? lastFixAccuracy}) {
+  final imprecise = lastFixAge != null &&
+      lastFixAge <= const Duration(seconds: 5) &&
+      lastFixAccuracy != null &&
+      lastFixAccuracy > 50;
+  if (english) {
+    return imprecise
+        ? 'GPS signal too imprecise. No directions.'
+        : 'No GPS signal. No directions.';
+  }
+  return imprecise
+      ? 'GPS-Signal zu ungenau. Keine Ansagen.'
+      : 'Kein GPS-Signal. Keine Ansagen.';
 }
 
 class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
@@ -234,9 +296,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   static const latlong2.LatLng _stachus = latlong2.LatLng(48.14, 11.5652);
   static const _voiceSignalWarningDelay = Duration(seconds: 30);
   static const _offRouteDisplayDelay = Duration(seconds: 2);
-  // Both delays start with the same confirmed off-route episode.
-  // Routing and TTS latency are additional to the recalculation delay.
-  static const _offRouteAnnouncementDelay = Duration(seconds: 10);
+  // Off-route warning and recalculation delays: see offRouteTiming. Both
+  // start with the same confirmed off-route episode; routing and TTS latency
+  // are additional. A failed recalculation is retried after this delay.
   static const _automaticRerouteDelay = Duration(seconds: 20);
   static const _maximumConsecutiveReroutes = 3;
   static const _onRouteDistanceToResetReroutes = 100.0;
@@ -371,12 +433,16 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   bool _locationStreamUsesBackgroundNavigation = false;
   bool _locationStreamUsesEnergySaving = false;
   DateTime? _lastAcceptedLocationUpdate;
+  DateTime? _locationStreamStartedAt;
+  Timer? _locationWatchdog;
   int _locationStreamGeneration = 0;
   Position? _latestPosition;
   final OberbayernCoverage _nearbyPoiCoverage = OberbayernCoverage();
   bool _showNearbyPois = false;
   int _nearbyCoverageCheckGeneration = 0;
   Position? _pendingPosition;
+  // The last fix evaluated for navigation, so rendering does not repeat it.
+  Position? _lastNavigationFix;
   bool _locationRenderRunning = false;
   final _mapRenderDiagnostics = MapRenderDiagnostics();
   latlong2.LatLng? _lastLocationCameraPosition;
@@ -411,6 +477,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   _RouteEndpointMove? _pendingRouteEndpointMove;
   bool _nameNextMapSelection = false;
   Timer? _voiceSignalTimer;
+  VoiceGuidanceDisplay? _gpsWarningDisplay;
   Timer? _offRouteDisplayTimer;
   final _offRouteAnnouncement = OffRouteAnnouncement();
   Timer? _automaticRerouteTimer;
@@ -453,6 +520,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   MapBackground _mapBackground = MapBackground.standard;
   MapBackground _renderedMapBackground = MapBackground.standard;
   MapScreenViewModel? _observedMapModel;
+  AppThemeController? _themeController;
   Future<void>? _mapStyleFuture;
   int _mapStyleRequest = 0;
   int _mapStyleGeneration = 0;
@@ -582,10 +650,20 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _themeController = context.read<AppThemeController?>();
     final dark = Theme.of(context).brightness == Brightness.dark;
     if (_darkMapStyle == dark) return;
     _darkMapStyle = dark;
     _mapStyleFuture = _loadMapStyle(dark);
+  }
+
+  /// A style change recreates the native map. During navigation that cost the
+  /// rider guidance and risked missing overlays, so automatic theme changes
+  /// wait until navigation ends.
+  void _syncThemeHold() {
+    final model = _observedMapModel;
+    if (!mounted || model == null) return;
+    _themeController?.holdAutomaticChanges(model.navigationStarted);
   }
 
   void _onMapBackgroundChanged() {
@@ -600,7 +678,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final background = _mapBackground;
     String style;
     try {
-      style = await rootBundle.loadString(kOpenFreeMapLibertyStyleAsset);
+      style = await loadTextAsset(kOpenFreeMapLibertyStyleAsset);
     } catch (error, stackTrace) {
       log.w(
         'Loading bundled map style failed; falling back to asset path',
@@ -629,6 +707,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _mapController = null;
       _styleLoaded = false;
       _cameraReady = false;
+      // The recreated native map needs the same first-update guard (iOS
+      // SIGABRT in easeTo) as the initial map.
+      _firstCameraUpdate = true;
       _cameraAnimationPending = false;
       _networkGeoJsonReady = false;
       _routingCoverageGeoJsonReady = false;
@@ -651,6 +732,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _mapRenderDiagnostics.record('lifecycle: ${state.name}');
+    // Screen-off rides: relates late prompts to the app state in the log.
+    log.i('App lifecycle: ${state.name}');
     if (state != AppLifecycleState.resumed) _appReviewPrompt.cancel();
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
@@ -686,10 +769,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _overlaySyncRetryTimer?.cancel();
     _cameraSaveTimer?.cancel();
     _voiceSignalTimer?.cancel();
+    _locationWatchdog?.cancel();
     _resetStalledGuidanceRecovery();
     _cancelAutomaticRerouting(resetAttempts: false);
     _stopVoiceGuidance();
     _observedMapModel?.removeListener(_onMapBackgroundChanged);
+    _observedMapModel?.removeListener(_syncThemeHold);
     _mapBearingDegrees.dispose();
     _compassIdleTick.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -1012,6 +1097,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         _observedMapModel = model;
         model.addListener(_onMapBackgroundChanged);
         _onMapBackgroundChanged();
+        model.addListener(_syncThemeHold);
         model.startInitialLoad();
 
         model.errorMsgs.listen((errorMsg) {
@@ -1922,9 +2008,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _updateLocationStream(MapScreenViewModel model) async {
+  /// [restart] replaces a subscription even with unchanged settings: after
+  /// location was switched off, or when the platform stream stopped silently.
+  Future<void> _updateLocationStream(MapScreenViewModel model,
+      {bool restart = false}) async {
     final generation = ++_locationStreamGeneration;
     if (model.locationState == LocationState.NOT_AVAILABLE) {
+      _locationWatchdog?.cancel();
+      _locationWatchdog = null;
       final subscription = _locationSubscription;
       _locationSubscription = null;
       _locationStreamUsesBackgroundNavigation = false;
@@ -1939,7 +2030,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             model.navigationStarted;
     final energySaving =
         context.read<EnergySavingController?>()?.effectiveEnabled ?? false;
-    if (_locationSubscription != null &&
+    _updateLocationWatchdog(model);
+    if (!restart &&
+        _locationSubscription != null &&
         _locationStreamUsesBackgroundNavigation ==
             shouldKeepNavigationAliveInBackground &&
         _locationStreamUsesEnergySaving == energySaving) {
@@ -1955,6 +2048,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         shouldKeepNavigationAliveInBackground;
     _locationStreamUsesEnergySaving = energySaving;
     _lastAcceptedLocationUpdate = null;
+    _locationStreamStartedAt = DateTime.now();
 
     _locationSubscription = Geolocator.getPositionStream(
       locationSettings: _locationSettings(
@@ -1980,18 +2074,96 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           return;
         }
         _lastAcceptedLocationUpdate = receivedAt;
-        _latestPosition = position;
-        unawaited(_updateNearbyPoiAvailability(position));
-        _pendingPosition = position;
         context
             .read<AppThemeController>()
             .updateLocation(position.latitude, position.longitude);
-        unawaited(_drainLocationUpdates(model));
+        handleLocationFix(model, position);
       },
       onError: (Object error, StackTrace stackTrace) {
         log.w('location stream error', error: error, stackTrace: stackTrace);
       },
+      // Recovery is left to the watchdog and the return to the app.
+      onDone: () => log.i('Location stream ended'),
     );
+  }
+
+  /// Runs while navigating: a stream that delivered nothing for this long is
+  /// rebuilt, e.g. after location was briefly switched off.
+  static const _locationSilenceBeforeRestart = Duration(seconds: 20);
+
+  void _updateLocationWatchdog(MapScreenViewModel model) {
+    if (!model.navigationStarted) {
+      _locationWatchdog?.cancel();
+      _locationWatchdog = null;
+      return;
+    }
+    _locationWatchdog ??= Timer.periodic(
+        const Duration(seconds: 10), (_) => _checkLocationStream(model));
+  }
+
+  void _checkLocationStream(MapScreenViewModel model) {
+    if (!mounted ||
+        !model.navigationStarted ||
+        model.locationState == LocationState.NOT_AVAILABLE) {
+      _locationWatchdog?.cancel();
+      _locationWatchdog = null;
+      return;
+    }
+    if (!_locationStreamSilent(_locationSilenceBeforeRestart)) return;
+    // Only in the foreground: Android forbids starting the location foreground
+    // service from the background, and iOS may not resume updates there. The
+    // return to the app restarts a silent stream instead.
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    log.i('Location stream silent during navigation; restarting');
+    unawaited(_updateLocationStream(model, restart: true));
+  }
+
+  bool _locationStreamSilent(Duration silence) => isLocationStreamSilent(
+      lastFix: _lastAcceptedLocationUpdate,
+      streamStartedAt: _locationStreamStartedAt,
+      now: DateTime.now(),
+      silence: silence);
+
+  /// One accepted stream fix: navigation first, then (coalesced) rendering.
+  @visibleForTesting
+  void handleLocationFix(MapScreenViewModel model, Position position) {
+    _logLocationFixGap(position);
+    _latestPosition = position;
+    unawaited(_updateNearbyPoiAvailability(position));
+    _pendingPosition = position;
+    _processNavigationFix(model, position);
+    unawaited(_drainLocationUpdates(model));
+  }
+
+  /// Guidance, rerouting and stop progress for one fix, on arrival. Native map
+  /// calls can lag, e.g. while the screen is off; rendering coalesces fixes
+  /// and must never delay or skip the evaluation of a spoken instruction.
+  void _processNavigationFix(MapScreenViewModel model, Position position) {
+    if (!mounted || identical(position, _lastNavigationFix)) return;
+    _lastNavigationFix = position;
+    if (position.accuracy > 50) {
+      if (!model.navigationPaused) _navigationRemaining.clear();
+      _navigationMotion.reset();
+      return;
+    }
+    model.updateWaypointProgress(
+        latlong2.LatLng(position.latitude, position.longitude));
+    _refreshVoiceGuidance(model, position);
+  }
+
+  /// Coordinate-free evidence for delayed guidance after stops or screen-off.
+  void _logLocationFixGap(Position position) {
+    final previous = _latestPosition;
+    if (previous == null || !mapViewModel.navigationStarted) return;
+    final gap = position.timestamp.difference(previous.timestamp);
+    final age = DateTime.now().difference(position.timestamp);
+    if (gap > const Duration(seconds: 3) || age > const Duration(seconds: 3)) {
+      log.i('GPS fix gap ${gap.inMilliseconds} ms, '
+          'fix age ${age.inMilliseconds} ms, '
+          'accuracy ${position.accuracy.toStringAsFixed(0)} m');
+    }
   }
 
   Future<void> _drainLocationUpdates(MapScreenViewModel model) async {
@@ -2031,14 +2203,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
     final rawPosition = latlong2.LatLng(position.latitude, position.longitude);
     final reliableForNavigation = position.accuracy <= 50;
-    if (!reliableForNavigation && !model.navigationPaused) {
-      _navigationRemaining.clear();
-    }
-    if (!reliableForNavigation) _navigationMotion.reset();
-    if (reliableForNavigation) {
-      model.updateWaypointProgress(rawPosition);
-      _refreshVoiceGuidance(model, position);
-    }
+    // Stream fixes were already evaluated on arrival; this covers the others.
+    _processNavigationFix(model, position);
 
     final controller = _mapController;
     if (!mounted || !_styleLoaded || !_cameraReady || controller == null) {
@@ -2121,7 +2287,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       final minimumMovementMeters = (position.accuracy * 0.25).clamp(3.0, 10.0);
       if (movedMeters < minimumMovementMeters &&
           (state != LocationState.FOLLOW_AND_ROTATE_MAP || bearingDelta < 5) &&
-          controller.cameraPosition?.tilt == navigationCameraTilt(model)) {
+          cameraTiltMatches(controller.cameraPosition?.tilt,
+              navigationCameraTilt(model) ?? 0)) {
         return;
       }
 
@@ -2243,6 +2410,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       return;
     }
 
+    // A usable fix ends the GPS warning, also while a committed off-route
+    // episode keeps its other state until the recalculation.
+    if (_gpsWarningDisplay != null) {
+      if (identical(_reroutingDisplay, _gpsWarningDisplay)) {
+        _reroutingDisplay = null;
+      }
+      _gpsWarningDisplay = null;
+    }
     _armVoiceSignalWarning(model);
     final rawPosition = latlong2.LatLng(position.latitude, position.longitude);
     _motionSample = _navigationMotion.update(rawPosition, position.accuracy,
@@ -2266,6 +2441,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           model.waypoints.map((place) => place.displayName).toList(),
     );
     if (guidanceRouteChanged) {
+      if (model.navigationStarted && (diagnosticLogging || kDebugMode)) {
+        // Shows extra turns from a start placed beside the cycle path. Built
+        // only where it is logged: it projects and lists the whole route.
+        log.i('Guidance route: '
+            '${_voiceGuidance.routeDiagnostics(rawPosition)}');
+      }
       // Discard old-route speech still waiting for native audio setup.
       _stopVoiceGuidance();
       _initialGuidanceAnnouncementPending = model.navigationStarted;
@@ -2385,7 +2566,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         log.i('Navigation instruction: "$instruction" '
             '(${_voiceGuidance.guidanceDiagnostics}, '
             'speed ${position.speed.toStringAsFixed(1)} m/s, '
-            'accuracy ${position.accuracy.toStringAsFixed(0)} m)');
+            'accuracy ${position.accuracy.toStringAsFixed(0)} m, '
+            'fix age ${DateTime.now().difference(position.timestamp).inMilliseconds} ms)');
         if (instruction.startsWith('Keine Ansage') ||
             instruction.startsWith('No directions')) {
           unawaited(_zoomOutAfterMissingDirections());
@@ -2394,6 +2576,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           instruction,
           english: context.l10n.isEnglish,
         ));
+      }
+      if (diagnosticLogging) {
+        // Every fix in the last 80 m before a turn: progress jumps, GPS lag
+        // and departure after a stop become visible in diagnostic builds.
+        final approach = _voiceGuidance.approachDiagnostics();
+        if (approach != null) {
+          log.i('Guidance fix: $approach, '
+              'speed ${position.speed.toStringAsFixed(1)} m/s, '
+              'accuracy ${position.accuracy.toStringAsFixed(0)} m, '
+              'fix age ${DateTime.now().difference(position.timestamp).inMilliseconds} ms');
+        }
       }
     }
   }
@@ -2614,12 +2807,23 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
     _offRouteEpisodeActive = true;
     _automaticRerouteCommitted = false;
+    // Off-route detection requires a fresh, usable fix, so this is the route,
+    // not the GPS signal (#269). The signal warning covers missing fixes.
+    final missedTurn = _voiceGuidance.leftRouteAtTurn();
+    final timing = offRouteTiming(missedTurn: missedTurn);
+    log.i('Off route${missedTurn ? ' at a turn' : ''}: warning after '
+        '${timing.announcement.inSeconds} s, recalculation after '
+        '${timing.reroute.inSeconds} s');
     _offRouteDisplayTimer = Timer(_offRouteDisplayDelay, () {
       if (!_stillOffRoute(model)) return;
       _setReroutingDisplay(
         context.l10n.isEnglish
-            ? 'Off route or no GPS signal'
-            : 'Route verlassen oder kein GPS-Signal',
+            ? missedTurn
+                ? 'Missed turn'
+                : 'Off route'
+            : missedTurn
+                ? 'Abbiegung verpasst'
+                : 'Route verlassen',
       );
       unawaited(_zoomOutAfterMissingDirections());
     });
@@ -2634,39 +2838,45 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       return;
     }
 
-    _offRouteAnnouncement.schedule(_offRouteAnnouncementDelay, () {
+    _offRouteAnnouncement.schedule(timing.announcement, () {
       if (!_stillOffRoute(model)) return false;
       final automatic =
           model.automaticReroutingEnabled && !_automaticReroutingSuspended;
       _automaticRerouteCommitted = automatic;
       final isLastAutomaticAnnouncement = automatic &&
           _consecutiveAutomaticReroutes == _maximumConsecutiveReroutes - 1;
-      final message = context.l10n.isEnglish
+      final english = context.l10n.isEnglish;
+      final left = english
+          ? missedTurn
+              ? 'Missed turn.'
+              : 'Off route.'
+          : missedTurn
+              ? 'Abbiegung verpasst.'
+              : 'Route verlassen.';
+      final message = english
           ? automatic
               ? isLastAutomaticAnnouncement
                   ? 'Last automatic recalculation shortly. No further '
                       'directions while off the route.'
-                  : 'Off route or no GPS signal. '
-                      'Recalculating automatically shortly.'
-              : 'Off route or no GPS signal.'
+                  : '$left Recalculating automatically shortly.'
+              : left
           : automatic
               ? isLastAutomaticAnnouncement
                   ? 'Letzte automatische Neuberechnung in Kürze. Keine '
                       'weiteren Ansagen außerhalb der Route.'
-                  : 'Route verlassen oder kein GPS-Signal. Automatische '
-                      'Neuberechnung in Kürze.'
-              : 'Route verlassen oder kein GPS-Signal.';
+                  : '$left Automatische Neuberechnung in Kürze.'
+              : left;
       _setReroutingDisplay(message);
       log.i('Off-route warning ready: automatic $automatic, '
           'voice ${model.voiceGuidanceEnabled}, '
           'turn guidance ${model.voiceGuidanceAvailable}');
       if (model.voiceGuidanceEnabled && model.voiceGuidanceAvailable) {
-        final english = context.l10n.isEnglish;
         final spokenMessage = offRouteSpokenMessage(
           english: english,
           automaticRerouting: automatic,
           firstAnnouncement: _offRouteAnnouncementCount == 0,
           lastAutomaticAnnouncement: isLastAutomaticAnnouncement,
+          missedTurn: missedTurn,
         );
         _offRouteAnnouncementCount++;
         unawaited(_speak(spokenMessage, english: english));
@@ -2675,7 +2885,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     });
 
     if (model.automaticReroutingEnabled && !_automaticReroutingSuspended) {
-      _automaticRerouteTimer = Timer(_automaticRerouteDelay, () {
+      _automaticRerouteTimer = Timer(timing.reroute, () {
         if (model.automaticReroutingEnabled &&
             !_gpsStationary &&
             _hasFreshNavigationFix &&
@@ -2703,6 +2913,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 _voiceGuidance.hasHealthyMapProgress(routePosition),
           ) ==
           null;
+
+  /// The live navigation fix as route start, when fresh and precise enough.
+  /// Otherwise routing falls back to its own one-shot location request.
+  Position? get _navigationRouteStart {
+    final position = _latestPosition;
+    if (position == null ||
+        !position.accuracy.isFinite ||
+        position.accuracy > 30) return null;
+    final age = DateTime.now().difference(position.timestamp);
+    return age.isNegative || age > const Duration(seconds: 5) ? null : position;
+  }
 
   bool get _hasFreshNavigationFix {
     final position = _latestPosition;
@@ -2775,7 +2996,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           ? 'Recalculating route...'
           : 'Route wird neu berechnet...',
     );
-    final result = await model.recalculateRoute();
+    final result = await model.recalculateRoute(
+        startPosition: _navigationRouteStart, urgent: true);
     if (!mounted ||
         generation != _automaticRerouteGeneration ||
         !model.navigationStarted ||
@@ -3621,15 +3843,20 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         return;
       }
       _mapRenderDiagnostics.record('GPS signal warning');
+      final latest = _latestPosition;
+      final english = context.l10n.isEnglish;
+      final message = gpsSignalWarning(
+          english: english,
+          lastFixAge: latest == null
+              ? null
+              : DateTime.now().difference(latest.timestamp),
+          lastFixAccuracy: latest?.accuracy);
+      log.i('GPS signal warning: $message');
+      // Cleared by the next usable fix, see _refreshVoiceGuidance.
+      _setReroutingDisplay(message);
+      _gpsWarningDisplay = _reroutingDisplay;
       unawaited(_zoomOutAfterMissingDirections());
-      unawaited(
-        _speak(
-          context.l10n.isEnglish
-              ? 'No directions. You may be off route or have no GPS signal.'
-              : 'Keine Ansage. Route möglicherweise verlassen oder kein GPS-Signal.',
-          english: context.l10n.isEnglish,
-        ),
-      );
+      unawaited(_speak(message, english: english));
     });
   }
 
@@ -3638,7 +3865,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     // A manual recalculation resumes a temporary safety pause. It must not
     // override a setting that the user deliberately switched off.
     _cancelAutomaticRerouting();
-    final routeUpdated = await model.refreshRoute();
+    final routeUpdated = await model.refreshRoute(
+        startPosition: model.navigationStarted ? _navigationRouteStart : null);
     if (!mounted || !routeUpdated) return;
     // A successful refresh resumes navigation exactly like the Start action:
     // navigation zoom, location tracking and direction-based map rotation.
@@ -3711,15 +3939,15 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   Future<void> _refreshLocationOnResume(MapScreenViewModel model) async {
     if (model.locationState == LocationState.NOT_AVAILABLE) return;
-    final locationAvailable = await model.refreshCurrentLocationFix();
+    // Decide before the one-shot request below: a navigation stream that went
+    // silent in the background (location switched off) must be rebuilt.
+    final restart = model.navigationStarted &&
+        _locationStreamSilent(const Duration(seconds: 5));
+    await model.refreshCurrentLocationFix();
     if (!mounted) return;
-    if (!locationAvailable) {
-      await _applyNativeLocationTracking(model);
-      await _updateLocationStream(model);
-      return;
-    }
     await _applyNativeLocationTracking(model);
-    await _updateLocationStream(model);
+    if (restart) log.i('Location stream silent on resume; restarting');
+    await _updateLocationStream(model, restart: restart);
   }
 
   bool _isValidCoordinate(double latitude, double longitude) {
@@ -3818,7 +4046,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         _cameraPerspectiveSyncPending) return;
     final camera = _mapController?.cameraPosition;
     final tilt = navigationCameraTilt(model);
-    if (camera == null || tilt == null || (camera.tilt - tilt).abs() < 0.1) {
+    if (camera == null ||
+        tilt == null ||
+        cameraTiltMatches(camera.tilt, tilt)) {
       return;
     }
     // Use the existing camera queue without replacing a pending zoom/overview.
@@ -3893,7 +4123,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   Future<void> _applyCameraPerspective(MapLibreMapController controller) async {
     final tilt = navigationCameraTilt(mapViewModel);
-    if (tilt == null || controller.cameraPosition?.tilt == tilt) return;
+    if (tilt == null ||
+        cameraTiltMatches(controller.cameraPosition?.tilt, tilt)) {
+      return;
+    }
     try {
       await _mapRenderDiagnostics.track('camera perspective',
           () => controller.moveCamera(CameraUpdate.tiltTo(tilt)));
