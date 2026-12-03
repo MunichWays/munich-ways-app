@@ -307,7 +307,7 @@ void main() {
         ]);
       } else {
         expect(spoken, [
-          'In 110 Metern rechts abbiegen in Laimer Straße, danach links abbiegen.'
+          'In 100 Metern rechts abbiegen in Laimer Straße, danach links abbiegen.'
         ]);
       }
       await tester.pump();
@@ -319,7 +319,7 @@ void main() {
         await tester.tap(find.bySemanticsLabel('Sprachansagen einschalten'));
         await tester.pump();
         expect(spoken.last,
-            'In 110 Metern rechts abbiegen, in Laimer Stra\u00dfe.');
+            'In 100 Metern rechts abbiegen, in Laimer Stra\u00dfe.');
         expect(model.navigationActive, isTrue);
       }
       expect(tester.takeException(), isNull);

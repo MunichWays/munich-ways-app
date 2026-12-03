@@ -165,8 +165,8 @@ defines file; the app then writes info, warning and error messages to logcat
 and to one file per app start in
 `Android/data/com.munichways.app/files/diagnostics/` (the newest five are
 kept), and shows `Testbuild N · Logs`. The file matters because Samsung
-phones overwrite the 16 MB logcat buffer within about 15 minutes. Run `Straßentest: Vorbereiten` before
-installing and `Straßentest: Logs einsammeln` after the ride. Store builds
+phones overwrite the 16 MB logcat buffer within about 15 minutes. Run
+`Straßentest: Logs einsammeln` after the ride. Store builds
 never pass this define, and the next normal preparation removes it again.
 
 ## Quality principles
@@ -249,8 +249,11 @@ as a pass.
 
 ### Road test with the installed build
 
-1. Before launching the app, run `Straßentest: Vorbereiten`. This enlarges the
-   Android circular log buffer to 16 MB and clears old logs.
+1. Optional, before launching the app: run `Systemlog vorbereiten (optional)`.
+   It enlarges the Android circular log buffer to 16 MB and clears old logs.
+   App logs of a diagnostic test build do not need it. It only helps when a
+   problem may lie outside the app (crash, Android ending the app, Bluetooth
+   audio, GPS hardware) and occurs in the last minutes before collection.
 2. Start `Run Without Debugging`, wait for the app, and test it immediately.
 3. Unplug USB. This ends the VS Code run while the installed app remains on the
    phone and can continue running.

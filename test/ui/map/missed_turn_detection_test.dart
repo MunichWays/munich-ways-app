@@ -63,4 +63,16 @@ void main() {
         isTrue);
     expect(voice.leftRouteAtTurn(), isFalse);
   });
+
+  test('turning off 20 m before the turn is deliberate (field test 01.12.2026)',
+      () {
+    // 08:14 and 08:20: leaving 29-31 m before a turn was a missed turn.
+    final early = VoiceGuidance()..setRoute(_route());
+    _rideTo(early, 280);
+    expect(early.leftRouteAtTurn(), isFalse);
+    // Within 15 m it is still the junction itself.
+    final atJunction = VoiceGuidance()..setRoute(_route());
+    _rideTo(atJunction, 288);
+    expect(atJunction.leftRouteAtTurn(), isTrue);
+  });
 }

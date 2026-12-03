@@ -67,7 +67,7 @@ void main() {
         spoken.values,
         containsAllInOrder([
           'Hier links abbiegen.',
-          'In 50 Metern leicht links, danach sofort leicht rechts.',
+          'Gleich leicht links, danach sofort leicht rechts.',
           'Hier leicht links, danach sofort leicht rechts.',
           'Hier leicht rechts halten.',
           'Du hast das Ziel erreicht.',

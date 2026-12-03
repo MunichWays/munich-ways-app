@@ -16,7 +16,7 @@ class RoutingService {
     this.directRequestTimeout = const Duration(seconds: 45),
     this.bRouterRequestTimeout = const Duration(seconds: 75),
     this.comfortRequestTimeout = const Duration(seconds: 60),
-    this.urgentRequestTimeout = const Duration(seconds: 10),
+    this.urgentRequestTimeout = const Duration(seconds: 20),
     this.urgentDirectRequestTimeout = const Duration(seconds: 20),
     this.urgentBRouterRequestTimeout = const Duration(seconds: 20),
   });
@@ -33,6 +33,12 @@ class RoutingService {
   /// Budgets for an automatic recalculation while riding off the route. The
   /// shown route stays usable meanwhile, and a failed attempt is retried, so a
   /// stalled server must not hold the rider for up to 95 s per attempt.
+  ///
+  /// Field test 02.12.2026: RadlNavi answered recalculations of a 12 km
+  /// route in 10.6-13.2 s, just beyond the former 10 s. Each BRouter
+  /// fallback lost the big-junction guidance and started 40 m behind the
+  /// rider, so three recalculations in a row followed. 20 s, as for Direct
+  /// and BRouter, is cheaper than such a fallback.
   final Duration urgentRequestTimeout;
   final Duration urgentDirectRequestTimeout;
   final Duration urgentBRouterRequestTimeout;
@@ -62,6 +68,7 @@ class RoutingService {
     bool direct = false,
     bool discovery = false,
     bool urgent = false,
+    RouteStartHeading? startHeading,
   }) async {
     final standardTimeout = urgent ? urgentRequestTimeout : requestTimeout;
     final directTimeout =
@@ -104,15 +111,17 @@ class RoutingService {
     try {
       if (useDirect) {
         return await (provider as DirectRoutingProvider)
-            .routeDirect(coordinates)
+            .routeDirect(coordinates, startHeading: startHeading)
             .timeout(directTimeout);
       }
       if (discovery) {
         return await (provider as DiscoveryRoutingProvider)
-            .routeDiscovery(coordinates)
+            .routeDiscovery(coordinates, startHeading: startHeading)
             .timeout(directTimeout);
       }
-      return await provider.route(coordinates).timeout(standardTimeout);
+      return await provider
+          .route(coordinates, startHeading: startHeading)
+          .timeout(standardTimeout);
     } catch (error, stackTrace) {
       log.i(
         'RadlNavi routing unavailable; falling back to BRouter',

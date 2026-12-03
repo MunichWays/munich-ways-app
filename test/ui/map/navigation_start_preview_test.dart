@@ -35,9 +35,9 @@ void main() {
             name: 'Birketweg', wayType: RouteWayType.road),
       ]));
     expect(guidance.startPreview(english: false),
-        'In 30 Metern rechts abbiegen in Schloßschmidstraße, danach links abbiegen auf Birketweg.');
+        'Gleich rechts abbiegen in Schloßschmidstraße, danach links abbiegen auf Birketweg.');
     expect(guidance.startPreview(english: true),
-        'In 30 meters, turn right onto Schloßschmidstraße, then turn left onto Birketweg.');
+        'Shortly, turn right onto Schloßschmidstraße, then turn left onto Birketweg.');
   });
 
   test('same-name turn and known cycle path provide orientation (#278)', () {
@@ -50,9 +50,9 @@ void main() {
         _maneuver(324, 'turn', 'straight'),
       ]));
     expect(guidance.startPreview(english: false),
-        'In 290 Metern links weiterfahren auf Birketweg, danach rechts abbiegen auf Radweg.');
+        'In 300 Metern links weiterfahren auf Birketweg, danach rechts abbiegen auf Radweg.');
     expect(guidance.startPreview(english: true),
-        'In 290 meters, keep left onto Birketweg, then turn right onto the cycle path.');
+        'In 300 meters, keep left onto Birketweg, then turn right onto the cycle path.');
   });
 
   test('park start keeps slight turn and skips straight name change (#278)',
@@ -67,7 +67,7 @@ void main() {
             name: 'Winfriedstraße', wayType: RouteWayType.road),
       ]));
     expect(guidance.startPreview(english: false),
-        'In 120 Metern leicht rechts halten auf Radweg, danach links abbiegen in De-la-Paz-Straße.');
+        'In 100 Metern leicht rechts halten auf Radweg, danach links abbiegen in De-la-Paz-Straße.');
   });
 
   test('short dogleg names both roads without saying immediately (#278)', () {
@@ -81,7 +81,7 @@ void main() {
         _maneuver(304, 'arrive', null),
       ]));
     expect(guidance.startPreview(english: false),
-        'In 160 Metern rechts abbiegen in Laimer Straße, danach links abbiegen in Richildenstraße.');
+        'In 150 Metern rechts abbiegen in Laimer Straße, danach links abbiegen in Richildenstraße.');
   });
 
   test('skips straight turns, notifications and way-type-only transitions', () {
@@ -96,8 +96,7 @@ void main() {
         _maneuver(50, 'continue', 'straight'),
         _maneuver(80, 'turn', 'left'),
       ]));
-    expect(
-        guidance.startPreview(english: false), 'In 80 Metern links abbiegen.');
+    expect(guidance.startPreview(english: false), 'Gleich links abbiegen.');
   });
 
   test('speaks at most two real turns and normalizes road names', () {
@@ -187,15 +186,15 @@ void main() {
               : 'In 100 Metern links abbiegen'));
       // Native audio preparation completes after another 30 metres of travel.
       expect(guidance.startPreview(english: english, position: _at(80)),
-          startsWith(english ? 'In 70 meters' : 'In 70 Metern'));
+          startsWith(english ? 'Shortly' : 'Gleich'));
       expect(guidance.announceCurrentManeuver(_at(80), english: english),
           contains(english ? 'left' : 'links'));
       expect(guidance.update(_at(80), english: english), isNull);
       expect(
           guidance.startPreview(english: english, position: _at(180)),
           startsWith(english
-              ? 'In 120 meters, turn right'
-              : 'In 120 Metern rechts abbiegen'));
+              ? 'In 100 meters, turn right'
+              : 'In 100 Metern rechts abbiegen'));
     });
   }
 
@@ -237,7 +236,7 @@ void main() {
     ]);
     guidance.setRoute(rerouted, initialPosition: _at(60));
     expect(guidance.announceCurrentManeuver(_at(60), english: false),
-        startsWith('In 140 Metern links'));
+        startsWith('In 150 Metern links'));
     expect(guidance.update(_at(60), english: false), isNull);
     // Reobserving the identical route must not reset speech or progress.
     expect(guidance.setRoute(rerouted, initialPosition: _at(0)), isFalse);
@@ -275,7 +274,7 @@ void main() {
     expect(guidance.startPreview(english: false, position: _at(350)), isNull);
     expect(guidance.announceCurrentManeuver(_at(350), english: false), isNull);
     expect(guidance.startPreview(english: false, position: _at(50)),
-        'In 350 Metern links abbiegen.');
+        'In 400 Metern links abbiegen.');
   });
 
   test('manual recalculation releases the start gate without more travel', () {

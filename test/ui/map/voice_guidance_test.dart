@@ -460,7 +460,7 @@ void main() {
 
     expect(
       guidance.announceCurrentManeuver(start, english: false),
-      'In 110 Metern rechts abbiegen.',
+      'In 100 Metern rechts abbiegen.',
     );
     expect(
       guidance.announceCurrentManeuver(start, english: false),
@@ -483,7 +483,7 @@ void main() {
 
     expect(
       guidance.announceCurrentManeuver(start, english: false),
-      'In 110 Metern rechts abbiegen.',
+      'In 100 Metern rechts abbiegen.',
     );
     expect(
       guidance.announceCurrentManeuver(
@@ -491,7 +491,7 @@ void main() {
         english: false,
         repeat: true,
       ),
-      'In 110 Metern rechts abbiegen.',
+      'In 100 Metern rechts abbiegen.',
     );
   });
 
@@ -505,7 +505,7 @@ void main() {
 
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern rechts abbiegen.',
+      'Gleich rechts abbiegen.',
     );
     expect(guidance.update(beforeTurn, english: false), isNull);
     expect(
@@ -549,7 +549,7 @@ void main() {
 
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern rechts abbiegen.',
+      'Gleich rechts abbiegen.',
     );
   });
 
@@ -572,7 +572,7 @@ void main() {
 
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern rechts abbiegen.',
+      'Gleich rechts abbiegen.',
     );
     expect(
       guidance.update(const LatLng(48.1409, 11.5700), english: false),
@@ -648,7 +648,7 @@ void main() {
         english: false,
         speedMetersPerSecond: 20 / 3.6,
       ),
-      'In 60 Metern links abbiegen.',
+      'Gleich links abbiegen.',
     );
     expect(
       movingGuidance
@@ -685,7 +685,7 @@ void main() {
         english: false,
         distanceMeters: 50,
       ),
-      'In 50 Metern im Kreisverkehr die zweite Ausfahrt nehmen.',
+      'Gleich im Kreisverkehr die zweite Ausfahrt nehmen.',
     );
     expect(
       VoiceGuidance.formatManeuver(
@@ -735,7 +735,7 @@ void main() {
     );
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern links abbiegen.',
+      'Gleich links abbiegen.',
     );
   });
 
@@ -782,7 +782,7 @@ void main() {
 
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern rechts, danach sofort links.',
+      'Gleich rechts, danach sofort links.',
     );
   });
 
@@ -919,11 +919,10 @@ void main() {
         'In 50 m $germanDirection',
       );
       expect(guidance.startPreview(english: false),
-          'In 50 Metern $germanDirection abbiegen.');
-      expect(guidance.startPreview(english: true),
-          'In 50 meters, turn $direction.');
+          'Gleich $germanDirection abbiegen.');
+      expect(guidance.startPreview(english: true), 'Shortly, turn $direction.');
       expect(guidance.update(routeStart, english: false),
-          'In 50 Metern $germanDirection abbiegen.');
+          'Gleich $germanDirection abbiegen.');
       expect(guidance.display(cyclePathEntry, english: false)?.modifier,
           direction);
       expect(

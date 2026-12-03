@@ -29,6 +29,7 @@ import 'package:munich_ways/model/map_background.dart';
 import 'package:munich_ways/model/poi_details.dart';
 import 'package:munich_ways/model/example_places.dart';
 import 'package:munich_ways/routing/oberbayern_coverage.dart';
+import 'package:munich_ways/routing/routing_provider.dart';
 import 'package:munich_ways/reviews/app_review_prompt_controller.dart';
 import 'package:munich_ways/reviews/app_review_service.dart';
 import 'package:munich_ways/ui/map/map_attribution.dart';
@@ -78,6 +79,9 @@ import 'package:munich_ways/ui/energy_saving_controller.dart';
 import 'package:munich_ways/ui/map/map_overlay/map_settings_sheet.dart';
 import 'package:munich_ways/model/saved_route.dart';
 import 'package:munich_ways/ui/theme.dart';
+import 'package:munich_ways/ui/map/first_instruction_gate.dart';
+import 'package:munich_ways/ui/map/gps_quality_warning.dart';
+import 'package:munich_ways/ui/map/navigation_speech_queue.dart';
 import 'package:provider/provider.dart';
 
 class MapScreen extends StatefulWidget {
@@ -216,16 +220,8 @@ String offRouteSpokenMessage({
   required bool english,
   required bool automaticRerouting,
   required bool firstAnnouncement,
-  bool lastAutomaticAnnouncement = false,
   bool missedTurn = false,
 }) {
-  if (lastAutomaticAnnouncement) {
-    return english
-        ? 'Last automatic recalculation shortly. No further directions '
-            'while off the route.'
-        : 'Letzte automatische Neuberechnung in Kürze. Keine weiteren '
-            'Ansagen außerhalb der Route.';
-  }
   final follows = firstAnnouncement && automaticRerouting;
   if (missedTurn) {
     if (english) {
@@ -242,20 +238,54 @@ String offRouteSpokenMessage({
 }
 
 /// Leaving the route at a turn is almost always a mistake: warn and
-/// recalculate quickly so the rider can still turn back. Elsewhere, leaving
+/// recalculate sooner so the rider can still turn back. Elsewhere, leaving
 /// is often deliberate (another street, a short detour across a square), so
-/// the longer delays avoid needless warnings and recalculations.
+/// the longer delays avoid needless warnings and recalculations. Field test
+/// 30.11.2026: 3 s / 8 s felt too hasty; 5 s / 12 s leave a little more
+/// time to correct a wrong turn before the warning and the new route.
 @visibleForTesting
-({Duration announcement, Duration reroute})
-    offRouteTiming({required bool missedTurn}) => missedTurn
+({Duration announcement, Duration reroute}) offRouteTiming(
+        {required bool missedTurn}) =>
+    missedTurn
         ? (
-            announcement: const Duration(seconds: 3),
-            reroute: const Duration(seconds: 8)
+            announcement: const Duration(seconds: 5),
+            reroute: const Duration(seconds: 12)
           )
         : (
             announcement: const Duration(seconds: 10),
             reroute: const Duration(seconds: 20)
           );
+
+/// The travel direction sent with an automatic recalculation, so the new
+/// route starts the way the rider is going (munichways-radlnavi #51). Only
+/// a fresh navigation fix as start with a moving, confirmed direction counts;
+/// a direction after lost GPS needs a second agreeing movement first.
+@visibleForTesting
+RouteStartHeading? rerouteStartHeading(
+        {required bool navigationFixStart,
+        required bool directionConfirmed,
+        required double? bearing}) =>
+    navigationFixStart && directionConfirmed
+        ? RouteStartHeading.fromBearing(bearing)
+        : null;
+
+/// Radius in pixels at zoom 0 of the light blue accuracy circle around the
+/// location dot (512 px tiles); the layer doubles it per zoom level. The
+/// radius is Android's horizontal accuracy, like other map apps show it.
+/// Unknown or implausible values hide the circle (0); very large ones are
+/// capped so a coarse first fix does not cover the whole map.
+@visibleForTesting
+double accuracyCircleRadiusAtZoom0(
+    {required double accuracyMeters, required double latitude}) {
+  if (!accuracyMeters.isFinite || accuracyMeters <= 0 || !latitude.isFinite) {
+    return 0;
+  }
+  const earthCircumference = 40075016.686;
+  final metersPerPixel =
+      earthCircumference * cos(latitude * pi / 180).abs() / 512;
+  if (metersPerPixel <= 0) return 0;
+  return min(accuracyMeters, 200) / metersPerPixel;
+}
 
 /// The GPS warning fires only after 30 s without a usable fix. Off-route
 /// detection needs such a fix, so this is a signal problem, not the route.
@@ -330,6 +360,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   static const _kGesamtnetzMinZoom = 10.0;
   static const _kCurrentLocationSourceId = 'munichways_current_location';
   static const _kCurrentLocationLayerId = 'munichways_current_location_dot';
+  static const _kCurrentLocationAccuracyLayerId =
+      'munichways_current_location_accuracy';
   static const _kDrinkingWaterSourceId = 'munichways_drinking_water';
   static const _kDrinkingWaterLayerId = 'munichways_drinking_water_symbols';
   static const _kDrinkingWaterImageId = 'munichways_drinking_water_icon';
@@ -459,6 +491,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   Timer? _movementHeadingFreshnessTimer;
   final FlutterTts _flutterTts = FlutterTts();
   int _speechRequestGeneration = 0;
+  final NavigationSpeechQueue _speechQueue = NavigationSpeechQueue();
   final VoiceGuidance _voiceGuidance = VoiceGuidance(
     announceOffRouteWarning: false,
   );
@@ -487,7 +520,21 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   int _automaticRerouteGeneration = 0;
   DateTime? _automaticRerouteRetryAt;
   bool _initialGuidanceAnnouncementPending = false;
+  bool _closeTurnAnnouncementPending = false;
+  final FirstInstructionGate _firstInstructionGate = FirstInstructionGate();
+  final GpsQualityWarning _gpsQualityWarning = GpsQualityWarning();
+  ({latlong2.LatLng position, DateTime time})? _previousGuidanceFix;
   bool _automaticReroutingSuspended = false;
+  // Spoken once per pause; the map keeps showing it (#312).
+  bool _reroutingPauseAnnounced = false;
+  // "No reliable directions" with automatic rerouting off: once per route.
+  bool _unreliableGuidanceAnnounced = false;
+  // A due recalculation waits for a consistent position (underpass, #312).
+  DateTime? _reroutePostponedSince;
+  bool _reroutePostponementAnnounced = false;
+  static const Duration _maximumReroutePostponement = Duration(seconds: 30);
+  static const Duration _reroutePostponementAnnouncementDelay =
+      Duration(seconds: 5);
   int _consecutiveAutomaticReroutes = 0;
   int _offRouteAnnouncementCount = 0;
   double _onRouteDistanceSinceReroute = 0;
@@ -782,6 +829,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _configureTextToSpeech() async {
+    // A status message waiting for turn guidance follows once it is spoken.
+    // A cancellation is no completion: then a newer prompt is speaking.
+    _flutterTts.setCompletionHandler(_onSpeechFinished);
+    _flutterTts.setErrorHandler((_) => _onSpeechFinished());
     try {
       await initializeNavigationAudio(_flutterTts, android: Platform.isAndroid);
     } catch (error, stackTrace) {
@@ -837,12 +888,25 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     );
   }
 
+  void _onSpeechFinished() {
+    final pending = _speechQueue.finished();
+    if (pending == null || !mounted) return;
+    unawaited(_speak(pending,
+        english: context.l10n.isEnglish, kind: NavigationSpeechKind.status));
+  }
+
   Future<void> _speak(String text,
-      {required bool english, String? Function()? resolveText}) async {
+      {required bool english,
+      String? Function()? resolveText,
+      NavigationSpeechKind kind = NavigationSpeechKind.guidance}) async {
     if (_navigationSpeechPaused) return;
+    if (!_speechQueue.request(kind, text, DateTime.now())) {
+      log.i('Navigation speech waits for turn guidance: "$text"');
+      return;
+    }
     final generation = ++_speechRequestGeneration;
     final preparation = Stopwatch()..start();
-    log.i('Navigation speech requested: $generation, '
+    log.i('Navigation speech requested: $generation (${kind.name}) "$text", '
         'fix age ${_latestPosition == null ? -1 : DateTime.now().difference(_latestPosition!.timestamp).inMilliseconds} ms');
     try {
       await _flutterTts.setLanguage(english ? 'en-US' : 'de-DE');
@@ -898,6 +962,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     // stop is insufficient: such a request could otherwise call speak after
     // navigation has already ended.
     _speechRequestGeneration++;
+    _speechQueue.clear();
     unawaited(_flutterTts.stop());
   }
 
@@ -924,6 +989,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         unawaited(_speak(
           english ? 'Voice guidance enabled.' : 'Sprachansagen aktiviert.',
           english: english,
+          kind: NavigationSpeechKind.status,
         ));
       }
       _armVoiceSignalWarning(model);
@@ -943,6 +1009,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _navigationStartGate.reset();
     _resetStalledGuidanceRecovery();
     _initialGuidanceAnnouncementPending = false;
+    _firstInstructionGate.clear();
+    _gpsQualityWarning.reset();
     _voiceSignalTimer?.cancel();
     _cancelAutomaticRerouting();
     if (_nextManeuver != null) {
@@ -1155,6 +1223,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           _navigationStartGate.reset();
           _resetStalledGuidanceRecovery();
           _initialGuidanceAnnouncementPending = false;
+          _firstInstructionGate.clear();
+          _gpsQualityWarning.reset();
           _cancelAutomaticRerouting();
           if (_nextManeuver != null && mounted) {
             setState(() => _nextManeuver = null);
@@ -1250,6 +1320,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                 unawaited(_speak(
                   energySavingAnnouncement(context.l10n.isEnglish),
                   english: context.l10n.isEnglish,
+                  kind: NavigationSpeechKind.status,
                 ));
               });
             }
@@ -2229,8 +2300,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       displayedPosition.longitude,
     );
     try {
-      await _mapRenderDiagnostics.track('position layer',
-          () => _showCurrentLocation(controller, mapPosition));
+      await _mapRenderDiagnostics.track(
+          'position layer',
+          () => _showCurrentLocation(controller, mapPosition,
+              accuracyMeters: position.accuracy));
     } catch (error, stackTrace) {
       // Since maplibre_gl 0.28 a missing source throws on Android instead of
       // being skipped. Re-create the dot on the next fix, but keep following
@@ -2318,8 +2391,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   Future<void> _showCurrentLocation(
     MapLibreMapController controller,
-    LatLng position,
-  ) async {
+    LatLng position, {
+    required double accuracyMeters,
+  }) async {
     final geoJson = {
       'type': 'FeatureCollection',
       'features': [
@@ -2329,7 +2403,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             'type': 'Point',
             'coordinates': [position.longitude, position.latitude],
           },
-          'properties': <String, dynamic>{},
+          'properties': <String, dynamic>{
+            'accuracyRadius': accuracyCircleRadiusAtZoom0(
+                accuracyMeters: accuracyMeters, latitude: position.latitude),
+          },
         },
       ],
     };
@@ -2343,6 +2420,36 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         await controller.addGeoJsonSource(_kCurrentLocationSourceId, geoJson);
       }
       final layers = await controller.getLayerIds();
+      if (!layers.contains(_kCurrentLocationAccuracyLayerId)) {
+        // Light blue accuracy circle below the dot, in metres on the map.
+        await controller.addCircleLayer(
+          _kCurrentLocationSourceId,
+          _kCurrentLocationAccuracyLayerId,
+          const CircleLayerProperties(
+            circleRadius: [
+              'interpolate',
+              ['exponential', 2],
+              ['zoom'],
+              0,
+              ['get', 'accuracyRadius'],
+              22,
+              [
+                '*',
+                ['get', 'accuracyRadius'],
+                4194304
+              ],
+            ],
+            circleColor: '#1976d2',
+            circleOpacity: 0.15,
+            circleStrokeWidth: 1,
+            circleStrokeColor: '#1976d2',
+            circleStrokeOpacity: 0.35,
+          ),
+          belowLayerId: layers.contains(_kCurrentLocationLayerId)
+              ? _kCurrentLocationLayerId
+              : null,
+        );
+      }
       if (layers.contains(_kCurrentLocationLayerId)) {
         _currentLocationGeoJsonReady = true;
         return;
@@ -2450,6 +2557,9 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       // Discard old-route speech still waiting for native audio setup.
       _stopVoiceGuidance();
       _initialGuidanceAnnouncementPending = model.navigationStarted;
+      // A first turn right after the new start is named at once (#312).
+      _closeTurnAnnouncementPending = model.navigationStarted;
+      _unreliableGuidanceAnnounced = false;
       _resetStalledGuidanceRecovery();
       if (model.navigationStarted &&
           model.voiceGuidanceEnabled &&
@@ -2460,7 +2570,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
             context.l10n.isEnglish
                 ? 'No turn directions are available for this route. Please watch the map.'
                 : 'Für diese Route sind keine Abbiegeansagen verfügbar. Bitte Karte beachten.',
-            english: context.l10n.isEnglish));
+            english: context.l10n.isEnglish,
+            kind: NavigationSpeechKind.status));
       }
     }
     _voiceGuidance.updateBigJunctionPosition(rawPosition,
@@ -2483,6 +2594,35 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       movementStart: _navigationMotion.movementStart,
       directionConfirmed: _navigationMotion.directionConfirmed,
     );
+    // Fix movement for diagnostics: displacement against Doppler speed
+    // separates drift while standing from lag and from a parallel way.
+    final previousFix = _previousGuidanceFix;
+    _previousGuidanceFix = (position: rawPosition, time: position.timestamp);
+    if (model.navigationStarted) {
+      final trustNote = _voiceGuidance.observeFix(rawPosition,
+          fixTime: position.timestamp,
+          speedMetersPerSecond: position.speed,
+          horizontalAccuracyMeters: position.accuracy);
+      if (trustNote != null) {
+        log.i('Position trust: $trustNote, ${_screenStateDiagnostics()}');
+      }
+      if (_gpsQualityWarning.update(
+            now: position.timestamp,
+            poor: _voiceGuidance.positionPoor,
+            riding: !_voiceGuidance.riderStationary && !_gpsStationary,
+            offRoute: _offRouteEpisodeActive ||
+                _voiceGuidance.finalDestinationReached,
+          ) &&
+          model.voiceGuidanceEnabled) {
+        final english = context.l10n.isEnglish;
+        log.i('GPS quality warning: position poor for '
+            '${_gpsQualityWarning.poorFor.inSeconds} s, '
+            'accuracy ${position.accuracy.toStringAsFixed(0)} m, '
+            '${_screenStateDiagnostics()}');
+        unawaited(_speak(GpsQualityWarning.message(english: english),
+            english: english, kind: NavigationSpeechKind.status));
+      }
+    }
     var routeGuidanceDisplay = model.navigationStarted
         ? _voiceGuidance.display(
             rawPosition,
@@ -2522,9 +2662,32 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       );
     }
     if (!waitingForInitialDirection && _initialGuidanceAnnouncementPending) {
-      _initialGuidanceAnnouncementPending = false;
-      if (!_offRouteEpisodeActive) {
-        _announceCurrentGuidance(model, rawPosition, position.speed);
+      // After a recalculation the first instruction waits until it fits the
+      // rider's position and direction (see FirstInstructionGate).
+      final gate = _offRouteEpisodeActive
+          ? null
+          : _firstInstructionGate.evaluate(
+              now: position.timestamp,
+              positionConsistent: _voiceGuidance.positionConsistent,
+              stationary: _voiceGuidance.riderStationary,
+              wrongDirection: _voiceGuidance.wrongDirection,
+              directionDeviation:
+                  _voiceGuidance.travelDeviationFromRoute(rawPosition),
+              nextManeuverMeters: _voiceGuidance.nextManeuverDistance,
+            );
+      if (gate?.note case final note?) {
+        log.i('First instruction after recalculation: $note, '
+            '${_voiceGuidance.guidanceDiagnostics}');
+      }
+      if (gate?.action != FirstInstructionAction.wait) {
+        _initialGuidanceAnnouncementPending = false;
+        final newRoute = _closeTurnAnnouncementPending;
+        _closeTurnAnnouncementPending = false;
+        _firstInstructionGate.clear();
+        if (gate?.action == FirstInstructionAction.announce) {
+          _announceCurrentGuidance(model, rawPosition, position.speed,
+              announceCloseTurn: newRoute);
+        }
       }
     }
     final nextManeuver = model.navigationStarted
@@ -2582,7 +2745,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         // and departure after a stop become visible in diagnostic builds.
         final approach = _voiceGuidance.approachDiagnostics();
         if (approach != null) {
-          log.i('Guidance fix: $approach, '
+          final moved = previousFix == null
+              ? '-'
+              : '${const latlong2.Distance(roundResult: false).distance(previousFix.position, rawPosition).toStringAsFixed(1)} m '
+                  'in ${(position.timestamp.difference(previousFix.time).inMilliseconds / 1000).toStringAsFixed(1)} s';
+          log.i('Guidance fix: $approach, moved $moved, '
+              '${_screenStateDiagnostics()}, '
               'speed ${position.speed.toStringAsFixed(1)} m/s, '
               'accuracy ${position.accuracy.toStringAsFixed(0)} m, '
               'fix age ${DateTime.now().difference(position.timestamp).inMilliseconds} ms');
@@ -2622,7 +2790,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
     final shouldRecover = _stalledGuidanceRecoveryGate.update(
       stalled: stallReason != null,
-      motion: _motionSample,
+      // Drift while standing is no movement towards a recalculation.
+      motion: _voiceGuidance.riderStationary
+          ? const NavigationMotionSample()
+          : _motionSample,
     );
     if (!shouldRecover) return display;
 
@@ -2650,13 +2821,20 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       log.i('Guidance remains unusable; recalculating route');
       _automaticRerouteCommitted = true;
       unawaited(_performAutomaticReroute(model));
-    } else {
-      if (!_automaticRerouteCommitted) {
-        _announceNavigationStatus(
-            model,
-            context.l10n.isEnglish
-                ? 'No reliable directions. Please watch the map. Automatic recalculation is disabled or paused.'
-                : 'Keine zuverlässigen Hinweise. Bitte Karte beachten. Automatische Neuberechnung ist ausgeschaltet oder pausiert.');
+    } else if (!_automaticRerouteCommitted) {
+      if (_automaticReroutingSuspended && model.automaticReroutingEnabled) {
+        // The pause notice covers this; it is never repeated.
+        _announceReroutingPaused(model);
+      } else {
+        final message = context.l10n.isEnglish
+            ? 'No reliable directions. Please watch the map.'
+            : 'Keine zuverlässigen Hinweise. Bitte Karte beachten.';
+        if (_unreliableGuidanceAnnounced) {
+          _setReroutingDisplay(message);
+        } else {
+          _unreliableGuidanceAnnounced = true;
+          _announceNavigationStatus(model, message);
+        }
       }
     }
     return recoveredDisplay;
@@ -2667,11 +2845,18 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _activeGuidanceStallReason = null;
   }
 
+  /// Whether the app is in front (screen on) for coordinate-free logs.
+  static String _screenStateDiagnostics() =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed
+          ? 'screen on'
+          : 'screen off/background';
+
   bool _announceCurrentGuidance(
     MapScreenViewModel model,
     latlong2.LatLng position,
     double speedMetersPerSecond, {
     bool repeat = false,
+    bool announceCloseTurn = false,
   }) {
     if (!mounted ||
         !model.navigationActive ||
@@ -2685,8 +2870,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       english: english,
       speedMetersPerSecond: speedMetersPerSecond,
       repeat: repeat,
+      announceCloseTurn: announceCloseTurn,
     );
     if (instruction != null) {
+      if (!repeat) {
+        log.i('Navigation instruction: "$instruction" '
+            '(current, ${_voiceGuidance.guidanceDiagnostics})');
+      }
       unawaited(_speak(instruction, english: english));
       return true;
     }
@@ -2773,6 +2963,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       routePosition,
       horizontalAccuracyMeters: gpsPosition.accuracy,
     );
+    // A recalculation waiting for a consistent position retries every fix.
+    if (_reroutePostponedSince != null &&
+        (_automaticRerouteCommitted || isOffRoute)) {
+      unawaited(_performAutomaticReroute(model));
+      return;
+    }
     if (!model.navigationStarted || !isOffRoute) {
       if (model.navigationStarted) {
         if (!isOffRoute &&
@@ -2800,7 +2996,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
     // A stop or a gap between confirmed movements pauses the episode. It
     // must not repeatedly restart the warning and recalculation delays.
-    if (_gpsStationary) return;
+    // Drift while standing can look like movement; Doppler speed cannot.
+    if (_gpsStationary || _voiceGuidance.riderStationary) return;
     _lastOnRoutePosition = null;
     _onRouteSinceReroute = null;
     if (_offRouteEpisodeActive) return;
@@ -2832,9 +3029,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     // navigation. While paused, keep the map status useful but do not annoy a
     // rider without a phone mount with more off-route announcements.
     if (_automaticReroutingSuspended && model.automaticReroutingEnabled) {
-      _setReroutingDisplay(
-        context.l10n.isEnglish ? 'Follow map' : 'Karte beachten',
-      );
+      _announceReroutingPaused(model);
       return;
     }
 
@@ -2843,8 +3038,6 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       final automatic =
           model.automaticReroutingEnabled && !_automaticReroutingSuspended;
       _automaticRerouteCommitted = automatic;
-      final isLastAutomaticAnnouncement = automatic &&
-          _consecutiveAutomaticReroutes == _maximumConsecutiveReroutes - 1;
       final english = context.l10n.isEnglish;
       final left = english
           ? missedTurn
@@ -2855,16 +3048,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
               : 'Route verlassen.';
       final message = english
           ? automatic
-              ? isLastAutomaticAnnouncement
-                  ? 'Last automatic recalculation shortly. No further '
-                      'directions while off the route.'
-                  : '$left Recalculating automatically shortly.'
+              ? '$left Recalculating automatically shortly.'
               : left
           : automatic
-              ? isLastAutomaticAnnouncement
-                  ? 'Letzte automatische Neuberechnung in Kürze. Keine '
-                      'weiteren Ansagen außerhalb der Route.'
-                  : '$left Automatische Neuberechnung in Kürze.'
+              ? '$left Automatische Neuberechnung in Kürze.'
               : left;
       _setReroutingDisplay(message);
       log.i('Off-route warning ready: automatic $automatic, '
@@ -2875,11 +3062,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           english: english,
           automaticRerouting: automatic,
           firstAnnouncement: _offRouteAnnouncementCount == 0,
-          lastAutomaticAnnouncement: isLastAutomaticAnnouncement,
           missedTurn: missedTurn,
         );
         _offRouteAnnouncementCount++;
-        unawaited(_speak(spokenMessage, english: english));
+        unawaited(_speak(spokenMessage,
+            english: english, kind: NavigationSpeechKind.status));
       }
       return true;
     });
@@ -2949,10 +3136,76 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         );
   }
 
+  /// Whether a due recalculation waits for a consistent position. A route
+  /// computed from a lagging or jumping fix (under a bridge) starts beside
+  /// the rider and is wrong. Waits at most [_maximumReroutePostponement];
+  /// after [_reroutePostponementAnnouncementDelay] the rider hears why, once.
+  bool _postponeRerouteForPosition(MapScreenViewModel model) {
+    final now = _latestPosition?.timestamp ?? DateTime.now();
+    if (_voiceGuidance.positionConsistent) {
+      final since = _reroutePostponedSince;
+      if (since != null) {
+        log.i('Recalculation after ${now.difference(since).inSeconds} s '
+            'waiting for a consistent position');
+      }
+      _reroutePostponedSince = null;
+      return false;
+    }
+    final since = _reroutePostponedSince ??= now;
+    final waited = now.difference(since);
+    if (waited >= _maximumReroutePostponement) {
+      log.i('Recalculation with an inconsistent position after '
+          '${waited.inSeconds} s');
+      _reroutePostponedSince = null;
+      return false;
+    }
+    if (waited == Duration.zero) {
+      log.i('Recalculation waits for a consistent position: '
+          '${_voiceGuidance.guidanceDiagnostics}');
+    }
+    final english = context.l10n.isEnglish;
+    _setReroutingDisplay(english
+        ? 'Position imprecise - new route follows'
+        : 'Position ungenau - Neuberechnung folgt');
+    if (!_reroutePostponementAnnounced &&
+        waited >= _reroutePostponementAnnouncementDelay &&
+        model.navigationStarted &&
+        model.voiceGuidanceEnabled) {
+      _reroutePostponementAnnounced = true;
+      unawaited(_speak(
+          english
+              ? 'Position imprecise. New route follows shortly.'
+              : 'Position ungenau. Neue Route folgt gleich.',
+          english: english,
+          kind: NavigationSpeechKind.status));
+    }
+    return true;
+  }
+
+  /// Three consecutive recalculations were not followed: stop nagging. The
+  /// map shows the pause; it is spoken only once per pause.
+  void _announceReroutingPaused(MapScreenViewModel model) {
+    final english = context.l10n.isEnglish;
+    _setReroutingDisplay(english
+        ? 'Recalculation paused - follow map'
+        : 'Neuberechnung pausiert - Karte beachten');
+    if (_reroutingPauseAnnounced) return;
+    _reroutingPauseAnnounced = true;
+    if (model.navigationStarted && model.voiceGuidanceEnabled) {
+      unawaited(_speak(
+          english
+              ? 'Automatic recalculation paused.'
+              : 'Automatische Neuberechnung pausiert.',
+          english: english,
+          kind: NavigationSpeechKind.status));
+    }
+  }
+
   void _announceNavigationStatus(MapScreenViewModel model, String message) {
     _setReroutingDisplay(message);
     if (model.navigationStarted && model.voiceGuidanceEnabled) {
-      unawaited(_speak(message, english: context.l10n.isEnglish));
+      unawaited(_speak(message,
+          english: context.l10n.isEnglish, kind: NavigationSpeechKind.status));
     }
   }
 
@@ -2967,15 +3220,10 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     if (_consecutiveAutomaticReroutes >= _maximumConsecutiveReroutes) {
       _automaticReroutingSuspended = true;
       _voiceSignalTimer?.cancel();
-      _announceNavigationStatus(
-        model,
-        context.l10n.isEnglish
-            ? 'Automatic recalculation paused. Recalculate manually to resume.'
-            : 'Automatische Neuberechnung pausiert. Zum Fortsetzen manuell '
-                'neu berechnen.',
-      );
+      _announceReroutingPaused(model);
       return;
     }
+    if (_postponeRerouteForPosition(model)) return;
     _automaticRerouteInFlight = true;
     _preserveNavigationZoom = false;
     _automaticRerouteCommitted = true;
@@ -2996,8 +3244,14 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           ? 'Recalculating route...'
           : 'Route wird neu berechnet...',
     );
+    final start = _navigationRouteStart;
     final result = await model.recalculateRoute(
-        startPosition: _navigationRouteStart, urgent: true);
+        startPosition: start,
+        urgent: true,
+        startHeading: rerouteStartHeading(
+            navigationFixStart: start != null,
+            directionConfirmed: _navigationMotion.directionConfirmed,
+            bearing: _navigationMotion.bearingAt(DateTime.now())));
     if (!mounted ||
         generation != _automaticRerouteGeneration ||
         !model.navigationStarted ||
@@ -3023,6 +3277,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       // This is the same ride, not a new navigation start. Reapplying the
       // 25 metre gate would hide an immediate turn-around on the new route.
       _initialGuidanceAnnouncementPending = true;
+      _firstInstructionGate.start(position?.timestamp ?? DateTime.now());
       _cancelAutomaticRerouting(resetAttempts: false);
       unawaited(_restoreNavigationZoom(model));
       if (position != null) {
@@ -3030,18 +3285,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       }
     }
     if (_consecutiveAutomaticReroutes >= _maximumConsecutiveReroutes) {
+      // The third route still gets its directions. Only when it is left as
+      // well does the pause notice follow, once (see _announceReroutingPaused).
       _automaticReroutingSuspended = true;
       _voiceSignalTimer?.cancel();
       _automaticRerouteRetryAt = null;
-      _announceNavigationStatus(
-        model,
-        context.l10n.isEnglish
-            ? 'Automatic recalculation paused after 3 consecutive '
-                'recalculations. Recalculate manually to resume.'
-            : 'Automatische Neuberechnung nach 3 aufeinanderfolgenden '
-                'Neuberechnungen pausiert. Zum Fortsetzen manuell neu '
-                'berechnen.',
-      );
+      log.i('Automatic recalculation paused after '
+          '$_consecutiveAutomaticReroutes consecutive recalculations');
     }
     _offRouteEpisodeActive = false;
     _automaticRerouteCommitted = false;
@@ -3079,6 +3329,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     }
 
     _automaticReroutingSuspended = false;
+    _reroutingPauseAnnounced = false;
     _consecutiveAutomaticReroutes = 0;
     _onRouteDistanceSinceReroute = 0;
     _onRouteSinceReroute = null;
@@ -3097,6 +3348,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _cancelAutomaticRerouting({bool resetAttempts = true}) {
     _automaticRerouteGeneration++;
+    _reroutePostponedSince = null;
+    _reroutePostponementAnnounced = false;
     _automaticRerouteInFlight = false;
     _automaticRerouteRetryAt = null;
     _offRouteDisplayTimer?.cancel();
@@ -3108,6 +3361,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _automaticRerouteCommitted = false;
     if (resetAttempts) {
       _automaticReroutingSuspended = false;
+      _reroutingPauseAnnounced = false;
       _consecutiveAutomaticReroutes = 0;
       _offRouteAnnouncementCount = 0;
       _onRouteDistanceSinceReroute = 0;
@@ -3856,7 +4110,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _setReroutingDisplay(message);
       _gpsWarningDisplay = _reroutingDisplay;
       unawaited(_zoomOutAfterMissingDirections());
-      unawaited(_speak(message, english: english));
+      unawaited(
+          _speak(message, english: english, kind: NavigationSpeechKind.status));
     });
   }
 

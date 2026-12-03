@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'big_junction_guidance.dart';
+import 'guidance_position_trust.dart';
 
 import 'package:latlong2/latlong.dart';
 import 'package:munich_ways/common/logger_setup.dart';
@@ -303,7 +304,9 @@ class VoiceGuidance {
 
   VoiceGuidance({
     this.approachDistanceMeters = 60,
-    this.minimumApproachDistanceMeters = 40,
+    // Field test 01.12.2026: a GPS jump can skip a 40-60 m window entirely.
+    // The distance-free approach prompt still fits 25 m before the turn.
+    this.minimumApproachDistanceMeters = 25,
     this.nowDistanceMeters = 15,
     this.maximumRouteDistanceMeters = 25,
     this.arrivalDistanceMeters = 25,
@@ -332,8 +335,121 @@ class VoiceGuidance {
   final bool announceOffRouteWarning;
 
   final BigJunctionGuidance _bigJunction = BigJunctionGuidance();
+  final GuidancePositionTrust _trust = GuidancePositionTrust();
 
   bool get inBigJunction => _bigJunction.quiet;
+
+  /// Doppler-confirmed standstill from [observeFix]. GPS drift while standing
+  /// can look like movement and must not start an off-route episode.
+  bool get riderStationary => _trust.stationary;
+
+  /// The last fixes agree with the measured speed and usual accuracy. A
+  /// recalculation started elsewhere (under a bridge) yields a wrong route.
+  bool get positionConsistent => _trust.positionConsistent;
+
+  /// Recent fixes are beside the route, frozen or lagging, or inconsistent:
+  /// prompts may come late. Only during app navigation (observed fixes).
+  bool get positionPoor =>
+      _trust.active && (_trust.degraded || !_trust.positionConsistent);
+
+  /// The rider follows the route against its direction.
+  bool get wrongDirection => _wrongDirection;
+
+  /// Metres from the matched progress to the next maneuver, null without one.
+  double? get nextManeuverDistance =>
+      _route == null || _index >= _maneuvers.length
+          ? null
+          : _maneuvers[_index].routeDistance - _routeProgress;
+
+  /// Confirmed travel direction against the route at the matched [position],
+  /// in degrees (0 follows the route, 180 opposes it). Null while the
+  /// direction is unknown or the position is not clearly on the route.
+  double? travelDeviationFromRoute(LatLng position) {
+    final route = _trackingRoute;
+    final bearing = _travelBearing;
+    if (_route == null || route == null || bearing == null) return null;
+    final projection = _projectionAtCurrentProgress(position);
+    if (projection.isAmbiguous ||
+        projection.distanceFromRoute > maximumRouteDistanceMeters) {
+      return null;
+    }
+    final progress = projection.distanceAlongRoute;
+    final routeBearing = const Distance().bearing(
+      _pointAlongRoute(route.points, max(0, progress - 10)),
+      _pointAlongRoute(route.points, progress + 10),
+    );
+    return ((bearing - routeBearing + 540) % 360 - 180).abs();
+  }
+
+  LatLng? _lastObservedPosition;
+
+  /// Feeds every navigation fix, also with voice off, before [display] and
+  /// [update]. Returns a coordinate-free note on trust transitions.
+  String? observeFix(
+    LatLng position, {
+    required DateTime fixTime,
+    required double speedMetersPerSecond,
+    required double horizontalAccuracyMeters,
+  }) {
+    final route = _trackingRoute;
+    final matched = route != null &&
+        !_bigJunction.quiet &&
+        !_finalDestinationReached &&
+        !_wrongDirection &&
+        !_initialRoutePositionPending;
+    final projection = matched
+        ? _projectOntoRoute(route.points, position,
+            minimumDistanceAlongRoute: _routeProgress,
+            maximumDistanceAlongRoute:
+                _routeProgress + _maximumProgressJumpMeters,
+            preferEarlierWithinMeters: _projectionContinuityToleranceMeters)
+        : null;
+    final previous = _lastObservedPosition;
+    _lastObservedPosition = position;
+    return _trust.observe(
+      fixTime: fixTime,
+      movedMeters: previous == null
+          ? null
+          : const Distance(roundResult: false).distance(previous, position),
+      measuredProgress: projection?.distanceAlongRoute,
+      distanceFromRoute: projection?.distanceFromRoute ?? double.infinity,
+      ambiguous: projection?.isAmbiguous ?? false,
+      speedMetersPerSecond: speedMetersPerSecond,
+      horizontalAccuracyMeters: horizontalAccuracyMeters,
+    );
+  }
+
+  /// Progress for prompt timing: predicted from the measured match, or the
+  /// dead-reckoned estimate while fixes are degraded. The estimate never
+  /// passes the next maneuver by more than 5 m, so it cannot skip one.
+  double _timingDistance(
+    double measured,
+    double speedMetersPerSecond, {
+    double additionalSeconds = 0,
+    double? maximumMeters,
+  }) {
+    final predicted = _predictedDistanceAlongRoute(
+        measured, speedMetersPerSecond,
+        additionalSeconds: additionalSeconds, maximumMeters: maximumMeters);
+    final estimate = _trust.estimatedProgress;
+    if (estimate == null ||
+        estimate <= measured ||
+        _index >= _maneuvers.length) {
+      return predicted;
+    }
+    final estimated = _predictedDistanceAlongRoute(
+        estimate, speedMetersPerSecond,
+        additionalSeconds: additionalSeconds, maximumMeters: maximumMeters);
+    return max(predicted, min(estimated, _maneuvers[_index].routeDistance + 5));
+  }
+
+  /// Whether a turn may still get its immediate prompt. Prediction runs up
+  /// to 30 m ahead; with closely spaced turns (typically right after a
+  /// reroute) it passes the next turn between two fixes. A turn the trusted,
+  /// measured fix has not reached yet is still ahead of the rider.
+  bool _turnStillAhead(double remaining, double measuredRemaining) =>
+      remaining >= -5 ||
+      (_trust.active && !_trust.unreliable && measuredRemaining >= 0);
 
   void updateBigJunctionPosition(LatLng position,
       {required DateTime fixTime, required double horizontalAccuracyMeters}) {
@@ -401,17 +517,24 @@ class VoiceGuidance {
             horizontalAccuracyMeters: horizontalAccuracyMeters,
           ));
 
+  /// Leaving the route this close before a real turn still counts as
+  /// missing it (GPS and the corner of the junction); earlier is deliberate.
+  /// Field test 01.12.2026: turning off 29-31 m before a turn was reported
+  /// as a missed turn.
+  static const double missedTurnBeforeMeters = 15;
+
   /// Whether leaving the route now most likely means a missed turn: a wrong
   /// big-junction exit, or the last matched progress lies at a real turn
-  /// (from 30 m before to 50 m after it, as continuing straight past a turn
-  /// keeps the match near the corner). Leaving elsewhere, e.g. turning off a
-  /// straight section, is often deliberate and keeps the quieter timing.
+  /// (from [missedTurnBeforeMeters] before to 50 m after it, as continuing
+  /// straight past a turn keeps the match near the corner). Leaving
+  /// elsewhere, e.g. turning off earlier or on a straight section, is often
+  /// deliberate and keeps the quieter timing.
   bool leftRouteAtTurn() {
     if (_bigJunction.wrongExit) return true;
     if (_route == null || _bigJunction.quiet) return false;
     for (final target in _maneuvers) {
       final offset = _routeProgress - target.routeDistance;
-      if (offset >= -30 &&
+      if (offset >= -missedTurnBeforeMeters &&
           offset <= 50 &&
           target.maneuver.bigJunction == null &&
           _isRealTurn(target.maneuver)) {
@@ -460,6 +583,9 @@ class VoiceGuidance {
   bool _routeRecoveryPending = false;
   bool _initialRoutePositionPending = false;
   bool _wrongDirection = false;
+
+  /// The previous fix also opposed the route at a consistent position.
+  bool _wrongDirectionCandidate = false;
   bool _wrongDirectionSpoken = false;
   _FixDiagnostics? _lastFix;
   double? _travelBearing;
@@ -527,13 +653,24 @@ class VoiceGuidance {
           return;
         }
       }
+      if (!_wrongDirection && _trust.active) {
+        // Field test 01.12.2026: one fix jumping back to the route start
+        // asked to turn around. Two fixes in a row at a consistent position.
+        final confirmed = _wrongDirectionCandidate && _trust.positionConsistent;
+        _wrongDirectionCandidate = _trust.positionConsistent;
+        if (!confirmed) return;
+      }
       if (!_wrongDirection) {
         log.i('Navigation: wrong direction detected, '
             'deviation ${difference.round()} deg, '
             'progress ${projection.distanceAlongRoute.round()} m');
       }
       _wrongDirection = true;
-    } else if (_wrongDirection &&
+      _wrongDirectionCandidate = false;
+      return;
+    }
+    _wrongDirectionCandidate = false;
+    if (_wrongDirection &&
         (difference < 60 ||
             (usableOrigin &&
                 originProgress != null &&
@@ -599,7 +736,22 @@ class VoiceGuidance {
         'next ${target.maneuver.type}/${target.maneuver.modifier ?? '-'} '
         'at ${target.routeDistance.round()} m'
         '${_nowSpoken ? ', now spoken' : ''}'
-        '${_wrongDirection ? ', wrong direction' : ''}';
+        '${_wrongDirection ? ', wrong direction' : ''}'
+        '${_headingDiagnostics(fix.measured)}, ${_trust.diagnostics}';
+  }
+
+  /// Travel bearing against the route direction at [progress]: about 0 on
+  /// route; steady 0 with a growing offset suggests lag or a parallel way.
+  String _headingDiagnostics(double progress) {
+    final route = _trackingRoute;
+    final bearing = _travelBearing;
+    if (route == null || bearing == null) return ', heading -';
+    final routeBearing = const Distance().bearing(
+      _pointAlongRoute(route.points, max(0, progress - 10)),
+      _pointAlongRoute(route.points, progress + 10),
+    );
+    final difference = ((bearing - routeBearing + 540) % 360 - 180).round();
+    return ', heading ${difference >= 0 ? '+' : ''}$difference deg';
   }
 
   /// Coordinate-free summary of a newly set route: how far its start lies
@@ -687,9 +839,15 @@ class VoiceGuidance {
     _finalDestinationReached = false;
     _routeRecoveryPending = false;
     _wrongDirection = false;
+    _wrongDirectionCandidate = false;
     _wrongDirectionSpoken = false;
     _travelBearing = null;
     _remainingEstimate = null;
+    if (route == null) {
+      _trust.clear();
+    } else {
+      _trust.reset();
+    }
     _intermediateDestinationNames =
         List<String?>.of(intermediateDestinationNames);
     if (guidanceRoute == null || guidanceRoute.points.length < 2) {
@@ -840,10 +998,10 @@ class VoiceGuidance {
     if (first.routeDistance - progress <= nowDistanceMeters) {
       preview = english ? '${_sentenceCase(action)} here' : 'Hier $action';
     } else {
-      final distance = _roundedDistance(first.routeDistance - progress);
-      preview = english
-          ? 'In $distance meters, $action'
-          : 'In $distance Metern $action';
+      final distance = spokenDistance(
+          _roundedDistance(first.routeDistance - progress),
+          english: english);
+      preview = english ? '$distance, $action' : '$distance $action';
     }
     if (turns.length == 1) return '$preview.';
     final second = _startPreviewAction(turns[1].maneuver, english);
@@ -1161,11 +1319,15 @@ class VoiceGuidance {
   /// Used once when the initial 25 metre start gate opens. Automatic calls
   /// omit late approach prompts; an explicit [repeat] still provides a short
   /// instruction. The immediate turn remains available in both cases.
+  ///
+  /// [announceCloseTurn]: after a new route, a first turn 15-25 m ahead is
+  /// announced at once (compact) instead of only by its immediate prompt.
   String? announceCurrentManeuver(
     LatLng position, {
     required bool english,
     double speedMetersPerSecond = 0,
     bool repeat = false,
+    bool announceCloseTurn = false,
   }) {
     final route = _route;
     if (route == null || _finalDestinationReached || _bigJunction.quiet)
@@ -1182,7 +1344,7 @@ class VoiceGuidance {
     }
 
     _routeProgress = max(_routeProgress, projection.distanceAlongRoute);
-    final travelled = _predictedDistanceAlongRoute(
+    final travelled = _timingDistance(
       projection.distanceAlongRoute,
       speedMetersPerSecond,
       additionalSeconds: speechLeadSeconds,
@@ -1210,13 +1372,17 @@ class VoiceGuidance {
       return _announceJunction(junction, distance,
           english: english, repeat: repeat);
     }
-    if (remaining < -5 || target.maneuver.type == 'arrive') return null;
+    if (!_turnStillAhead(
+            remaining, target.routeDistance - projection.distanceAlongRoute) ||
+        target.maneuver.type == 'arrive') return null;
     if (remaining <= nowDistanceMeters) {
       if (_nowSpoken && !repeat) return null;
       _nowSpoken = true;
       return _formatSpokenManeuver(target, english: english, now: true);
     }
-    if (!repeat && remaining < minimumApproachDistanceMeters) return null;
+    if (!repeat &&
+        !announceCloseTurn &&
+        remaining < minimumApproachDistanceMeters) return null;
     if (_approachSpoken && !repeat) return null;
     _approachSpoken = true;
     // Re-enabling voice at the midpoint already announces this maneuver.
@@ -1315,7 +1481,7 @@ class VoiceGuidance {
     }
     _overlappingRouteWarningSpoken = false;
 
-    final travelled = _predictedDistanceAlongRoute(
+    final travelled = _timingDistance(
       projection.distanceAlongRoute,
       speedMetersPerSecond,
       additionalSeconds: speechLeadSeconds,
@@ -1324,6 +1490,20 @@ class VoiceGuidance {
     _lastFix = _FixDiagnostics(projection, predicted: travelled);
     _advancePastManeuvers(travelled,
         measuredDistance: projection.distanceAlongRoute);
+    // Standing: drift is no travel, and a turn prompt while waiting at a
+    // light confuses. A due prompt follows on the first moving fix.
+    if (_trust.stationary) return null;
+    // Rather nothing than wrong: reminders with a distance wait while recent
+    // fixes lag; the approach ("Gleich ...") carries no distance and the
+    // immediate turn prompt remains (field test 01.12.2026: 14 approach
+    // prompts were late or missing while suppressed).
+    final distancePromptsAllowed = !_trust.unreliable;
+    String? reminder(double targetDistance, String key,
+            {_GuidanceManeuver? target, int? arrivalIndex}) =>
+        distancePromptsAllowed
+            ? _straightReminder(travelled, targetDistance, key,
+                english: english, target: target, arrivalIndex: arrivalIndex)
+            : null;
     int? nextArrivalIndex;
     for (var index = 0; index < _arrivals.length; index++) {
       if (!_spokenArrivals.contains(index) &&
@@ -1336,11 +1516,9 @@ class VoiceGuidance {
         (_index >= _maneuvers.length ||
             _arrivals[nextArrivalIndex].routeDistance <
                 _maneuvers[_index].routeDistance)) {
-      return _straightReminder(
-        travelled,
+      return reminder(
         _arrivals[nextArrivalIndex].routeDistance,
         'arrival:$nextArrivalIndex',
-        english: english,
         arrivalIndex: nextArrivalIndex,
       );
     }
@@ -1352,10 +1530,12 @@ class VoiceGuidance {
       return _announceJunction(
               junction, junction.entryDistance - projection.distanceAlongRoute,
               english: english) ??
-          _straightReminder(travelled, target.routeDistance, 'maneuver:$_index',
-              english: english, target: target);
+          reminder(target.routeDistance, 'maneuver:$_index', target: target);
     }
-    if (!_nowSpoken && remaining >= -5 && remaining <= nowDistanceMeters) {
+    if (!_nowSpoken &&
+        _turnStillAhead(
+            remaining, target.routeDistance - projection.distanceAlongRoute) &&
+        remaining <= nowDistanceMeters) {
       _nowSpoken = true;
       return _formatSpokenManeuver(
         target,
@@ -1375,13 +1555,7 @@ class VoiceGuidance {
         distanceMeters: _roundedDistance(remaining),
       );
     }
-    return _straightReminder(
-      travelled,
-      target.routeDistance,
-      'maneuver:$_index',
-      english: english,
-      target: target,
-    );
+    return reminder(target.routeDistance, 'maneuver:$_index', target: target);
   }
 
   String? _straightReminder(
@@ -1422,9 +1596,10 @@ class VoiceGuidance {
       final destination = _isIntermediateArrival(arrivalIndex)
           ? (english ? 'an intermediate stop' : 'ein Zwischenziel')
           : (english ? 'your destination' : 'dein Ziel');
+      final spoken = spokenDistance(distance, english: english);
       return english
-          ? 'Continue straight. In $distance meters you will reach $destination.'
-          : 'Weiter geradeaus. In $distance Metern erreichst du $destination.';
+          ? 'Continue straight. $spoken you will reach $destination.'
+          : 'Weiter geradeaus. $spoken erreichst du $destination.';
     }
     final instruction = formatManeuver(
       target!.maneuver,
@@ -2145,6 +2320,41 @@ class VoiceGuidance {
   static int _roundedDistance(double meters) =>
       max(10, (meters / 10).round() * 10);
 
+  /// The spoken distance before an action, e.g. "In 150 Metern".
+  ///
+  /// Field test 01.12.2026: exact metres cannot be judged on a bike, and
+  /// the GPS can be off by tens of metres. Below 100 m the prompt says
+  /// "Gleich" ("Shortly"); farther distances are rounded to 50 m up to
+  /// 300 m, to 100 m below 1 km, to half kilometres up to 5 km and to whole
+  /// kilometres beyond. The display keeps the exact distance.
+  static String spokenDistance(int meters, {required bool english}) {
+    if (meters < 100) return english ? 'Shortly' : 'Gleich';
+    if (meters < 300) {
+      final rounded = (meters / 50).round() * 50;
+      return english ? 'In $rounded meters' : 'In $rounded Metern';
+    }
+    if ((meters / 100).round() < 10) {
+      final rounded = (meters / 100).round() * 100;
+      return english ? 'In $rounded meters' : 'In $rounded Metern';
+    }
+    final halves =
+        meters <= 5000 ? (meters / 500).round() : (meters / 1000).round() * 2;
+    final whole = halves ~/ 2;
+    final half = halves.isOdd;
+    if (english) {
+      if (halves == 2) return 'In one kilometer';
+      if (halves == 3) return 'In one and a half kilometers';
+      return 'In ${half ? '$whole.5' : '$whole'} kilometers';
+    }
+    if (halves == 2) return 'In einem Kilometer';
+    if (halves == 3) return 'In anderthalb Kilometern';
+    if (half) {
+      const words = {2: 'zwei', 3: 'drei', 4: 'vier'};
+      return 'In ${words[whole]}einhalb Kilometern';
+    }
+    return 'In $whole Kilometern';
+  }
+
   static String formatManeuver(
     RouteManeuver maneuver, {
     required bool english,
@@ -2154,9 +2364,10 @@ class VoiceGuidance {
   }) {
     if (maneuver.bigJunction case final junction?) {
       if (now) return '${junction.sentenceAction(english)}.';
+      final distance = spokenDistance(distanceMeters ?? 0, english: english);
       return english
-          ? 'In $distanceMeters meters, ${junction.action(true)}.'
-          : 'In $distanceMeters Metern ${junction.action(false)}.';
+          ? '$distance, ${junction.action(true)}.'
+          : '$distance ${junction.action(false)}.';
     }
     if (maneuver.type == 'arrive') {
       return english
@@ -2169,9 +2380,8 @@ class VoiceGuidance {
     if (now) {
       return english ? '${_sentenceCase(action)} here.' : 'Hier $action.';
     }
-    return english
-        ? 'In $distanceMeters meters, $action.'
-        : 'In $distanceMeters Metern $action.';
+    final distance = spokenDistance(distanceMeters ?? 0, english: english);
+    return english ? '$distance, $action.' : '$distance $action.';
   }
 
   static String _formatDisplay(

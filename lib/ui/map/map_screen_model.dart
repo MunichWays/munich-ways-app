@@ -20,6 +20,7 @@ import 'package:munich_ways/model/street_details.dart';
 import 'package:munich_ways/routing/oberbayern_coverage.dart';
 import 'package:munich_ways/routing/route_error_message.dart';
 import 'package:munich_ways/routing/routing_preferences.dart';
+import 'package:munich_ways/routing/routing_provider.dart';
 import 'package:munich_ways/routing/routing_service.dart';
 import 'package:munich_ways/screenshots/store_screenshot_config.dart';
 import 'package:munich_ways/ui/map/map_route_state.dart';
@@ -995,6 +996,10 @@ class MapScreenViewModel extends ChangeNotifier {
   final Map<RouteVariant, MapRoute> _variants = {};
   final Map<RouteVariant, Future<bool>> _variantRequests = {};
   List<LatLng>? _variantCoordinates;
+
+  /// Travel direction for the start of [_variantCoordinates]; only set for
+  /// an automatic recalculation from the navigation fix.
+  RouteStartHeading? _variantStartHeading;
   int _selectionRevision = 0;
   RouteVariant? _pendingVariant;
   RouteVariant? get pendingRouteType => _pendingVariant;
@@ -1073,6 +1078,7 @@ class MapScreenViewModel extends ChangeNotifier {
     _variants.clear();
     _variantRequests.clear();
     _variantCoordinates = null;
+    _variantStartHeading = null;
     if (activeRoute.state == MapRouteState.SHOWN && activeRoute.route != null) {
       _variants[activeVariant] = activeRoute;
     }
@@ -1138,6 +1144,7 @@ class MapScreenViewModel extends ChangeNotifier {
     _variants.clear();
     _variantRequests.clear();
     _variantCoordinates = null;
+    _variantStartHeading = null;
   }
 
   void setShortestRouteEnabled(bool enabled) {
@@ -1453,8 +1460,13 @@ class MapScreenViewModel extends ChangeNotifier {
   ///
   /// [urgent] marks an automatic recalculation while riding off the route; it
   /// uses the shorter routing budgets, see [RoutingService.route].
+  ///
+  /// [startHeading] is the confirmed travel direction at [startPosition]. It
+  /// is ignored without [startPosition], since a one-shot fix may be older.
   Future<RouteRecalculation> recalculateRoute(
-      {Position? startPosition, bool urgent = false}) async {
+      {Position? startPosition,
+      bool urgent = false,
+      RouteStartHeading? startHeading}) async {
     if (destination == null) return RouteRecalculation.superseded;
     final keepShownRoute = navigationStarted;
     final previousRoute = route;
@@ -1482,7 +1494,8 @@ class MapScreenViewModel extends ChangeNotifier {
     final ready = await _requestRoute(
         startPosition: startPosition,
         keepShownRoute: keepShownRoute,
-        urgent: urgent);
+        urgent: urgent,
+        startHeading: startPosition == null ? null : startHeading);
     if (_recalculationRevision == revision) {
       _recalculationRevision = null;
       if (!_disposed) notifyListeners();
@@ -1543,7 +1556,8 @@ class MapScreenViewModel extends ChangeNotifier {
   Future<bool> _requestRoute(
       {Position? startPosition,
       bool keepShownRoute = false,
-      bool urgent = false}) async {
+      bool urgent = false,
+      RouteStartHeading? startHeading}) async {
     if (_originalRoute) return false;
     final to = destination;
     if (to == null || _disposed) return false;
@@ -1589,7 +1603,8 @@ class MapScreenViewModel extends ChangeNotifier {
       log.i('Route start: '
           '${startPosition != null ? 'navigation fix' : 'one-shot fix'}, '
           'accuracy ${from.accuracy.toStringAsFixed(0)} m, '
-          'age ${DateTime.now().difference(from.timestamp).inMilliseconds} ms');
+          'age ${DateTime.now().difference(from.timestamp).inMilliseconds} ms'
+          '${startHeading != null ? ', heading $startHeading' : ''}');
     }
     if (customStart == null && from == null) {
       _displayErrorMsg(
@@ -1598,6 +1613,8 @@ class MapScreenViewModel extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+    // A custom start is not where the rider is heading from.
+    _variantStartHeading = customStart == null ? startHeading : null;
     _variantCoordinates = List.unmodifiable([
       customStart?.latLng ?? LatLng(from!.latitude, from.longitude),
       ...plannedStops.map((place) => place.latLng),
@@ -1639,6 +1656,7 @@ class MapScreenViewModel extends ChangeNotifier {
     final pending = _variantRequests[variant];
     if (pending != null) return pending;
     final coordinates = _variantCoordinates;
+    final startHeading = _variantStartHeading;
     if (coordinates == null) return Future.value(false);
     final target = MapRoute(null, MapRouteState.LOADING);
     _variants[variant] = target;
@@ -1656,7 +1674,8 @@ class MapScreenViewModel extends ChangeNotifier {
             bRouterProfile: _bRouterProfile,
             direct: variant == RouteVariant.direct,
             discovery: variant == RouteVariant.discovery,
-            urgent: urgent);
+            urgent: urgent,
+            startHeading: startHeading);
         if (!isCurrent()) return false;
         target.route = value;
         target.state = MapRouteState.SHOWN;

@@ -201,12 +201,67 @@ void main() {
 
   test('a missed turn is warned and recalculated sooner', () {
     final missed = offRouteTiming(missedTurn: true);
-    expect(missed.announcement, const Duration(seconds: 3));
-    expect(missed.reroute, const Duration(seconds: 8));
+    expect(missed.announcement, const Duration(seconds: 5));
+    expect(missed.reroute, const Duration(seconds: 12));
     // Deliberate detours and short excursions keep the quieter timing.
     final other = offRouteTiming(missedTurn: false);
     expect(other.announcement, const Duration(seconds: 10));
     expect(other.reroute, const Duration(seconds: 20));
+  });
+
+  test('a recalculation starts in a confirmed travel direction (radlnavi #51)',
+      () {
+    expect(
+        rerouteStartHeading(
+            navigationFixStart: true, directionConfirmed: true, bearing: -0.4),
+        RouteStartHeading.fromBearing(0));
+    expect(
+        rerouteStartHeading(
+                navigationFixStart: true,
+                directionConfirmed: true,
+                bearing: 359.6)!
+            .bearingsFor(2),
+        '0,45;');
+    // Standing, after lost GPS or without a fresh navigation fix as start,
+    // RadlNavi chooses the start direction as before.
+    expect(
+        rerouteStartHeading(
+            navigationFixStart: true, directionConfirmed: true, bearing: null),
+        isNull);
+    expect(
+        rerouteStartHeading(
+            navigationFixStart: true, directionConfirmed: false, bearing: 90),
+        isNull);
+    expect(
+        rerouteStartHeading(
+            navigationFixStart: false, directionConfirmed: true, bearing: 90),
+        isNull);
+    expect(
+        rerouteStartHeading(
+            navigationFixStart: true,
+            directionConfirmed: true,
+            bearing: double.nan),
+        isNull);
+  });
+
+  test('the accuracy circle shows the Android accuracy in metres', () {
+    // Munich: at zoom 0 one 512 px tile spans the earth's circumference.
+    final perMeter =
+        accuracyCircleRadiusAtZoom0(accuracyMeters: 1, latitude: 48.14);
+    final metersPerPixelAtZoom17 = 40075016.686 * 0.66755 / (512 * 131072);
+    // 10 m at navigation zoom 17 is about 25 px.
+    expect(10 * perMeter * 131072, closeTo(10 / metersPerPixelAtZoom17, 0.1));
+    expect(10 * perMeter * 131072, closeTo(25, 1));
+    expect(accuracyCircleRadiusAtZoom0(accuracyMeters: 4, latitude: 48.14),
+        closeTo(4 * perMeter, 1e-12));
+    // Coarse first fixes are capped, unknown values hide the circle.
+    expect(accuracyCircleRadiusAtZoom0(accuracyMeters: 1500, latitude: 48.14),
+        closeTo(200 * perMeter, 1e-12));
+    for (final unknown in [0.0, -1.0, double.nan, double.infinity]) {
+      expect(
+          accuracyCircleRadiusAtZoom0(accuracyMeters: unknown, latitude: 48.14),
+          0);
+    }
   });
 
   test('GPS warning names the signal problem, not the route (#269)', () {
@@ -640,6 +695,7 @@ class _RecordingRoutingProvider implements RoutingProvider {
   Future<CycleRoute> route(
     List<LatLng> coordinates, {
     BRouterProfile profile = BRouterProfile.trekking,
+    RouteStartHeading? startHeading,
   }) async {
     profiles.add(profile);
     return CycleRoute(coordinates, 1000, 300);

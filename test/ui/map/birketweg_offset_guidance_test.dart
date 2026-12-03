@@ -102,7 +102,7 @@ void main() {
       expect(guidance.display(route.points.first, english: false)?.text,
           'In 50 m links, danach sofort rechts');
       expect(guidance.update(route.points.first, english: false),
-          'In 50 Metern links, danach sofort rechts.');
+          'Gleich links, danach sofort rechts.');
       expect(guidance.update(route.points.first, english: false), isNull);
       expect(route.maneuvers, orderedEquals(originalManeuvers));
 
@@ -111,7 +111,7 @@ void main() {
           'Hier links, danach sofort rechts.');
       final english = VoiceGuidance()..setRoute(route);
       expect(english.update(route.points.first, english: true),
-          'In 50 meters, turn left, then immediately turn right.');
+          'Shortly, turn left, then immediately turn right.');
     });
   }
 
@@ -175,7 +175,10 @@ void main() {
       final guidance = VoiceGuidance()..setRoute(route);
       expect(guidance.display(route.points.first, english: false), isNotNull,
           reason: pair.toString());
-      expect(guidance.update(route.points.first, english: false), isNull);
+      // 25-60 m before the turn the distance-free approach is due.
+      expect(guidance.update(route.points.first, english: false),
+          anyOf(isNull, startsWith('Gleich')),
+          reason: pair.toString());
       expect(guidance.update(route.maneuvers.first.location, english: false),
           contains('danach sofort'),
           reason: pair.toString());

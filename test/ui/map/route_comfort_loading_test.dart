@@ -309,7 +309,8 @@ class _ComfortProvider implements RoutingProvider, RouteComfortProvider {
 
   @override
   Future<CycleRoute> route(List<LatLng> points,
-      {BRouterProfile profile = BRouterProfile.trekking}) async {
+      {BRouterProfile profile = BRouterProfile.trekking,
+      RouteStartHeading? startHeading}) async {
     coordinates.add(points);
     if (failRouting) throw StateError('Routing failed');
     return CycleRoute(points, 43193, 9495.3,
@@ -336,7 +337,8 @@ class _FallbackProvider implements RoutingProvider {
   int calls = 0;
   @override
   Future<CycleRoute> route(List<LatLng> points,
-      {BRouterProfile profile = BRouterProfile.trekking}) async {
+      {BRouterProfile profile = BRouterProfile.trekking,
+      RouteStartHeading? startHeading}) async {
     calls++;
     return CycleRoute(points, 100, 30, supportsVoiceGuidance: false);
   }

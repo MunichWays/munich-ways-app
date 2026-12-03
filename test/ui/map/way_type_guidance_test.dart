@@ -95,8 +95,8 @@ void main() {
         expect(
             guidance.update(const LatLng(48.1405, 11.57), english: english),
             english
-                ? 'In 60 meters, turn right, onto ${entry.key}.'
-                : 'In 60 Metern rechts abbiegen, $preposition ${entry.key}.');
+                ? 'Shortly, turn right, onto ${entry.key}.'
+                : 'Gleich rechts abbiegen, $preposition ${entry.key}.');
         expect(
             guidance.update(const LatLng(48.1409, 11.57), english: english),
             english
@@ -131,8 +131,8 @@ void main() {
         expect(
             guidance.update(before, english: english),
             english
-                ? 'In 60 meters, turn right, onto Landsberger Straße.'
-                : 'In 60 Metern rechts abbiegen, in Landsberger Straße.');
+                ? 'Shortly, turn right, onto Landsberger Straße.'
+                : 'Gleich rechts abbiegen, in Landsberger Straße.');
         expect(guidance.update(before, english: english), isNull);
         expect(guidance.display(before, english: english)?.text,
             isNot(contains('Landsberger')));
@@ -166,7 +166,7 @@ void main() {
       expect(
           VoiceGuidance.formatManeuver(route.maneuvers.last,
               english: false, distanceMeters: 60),
-          'In 60 Metern rechts abbiegen$expectedSuffix.');
+          'Gleich rechts abbiegen$expectedSuffix.');
     });
   }
 
@@ -240,7 +240,7 @@ void main() {
         ],
       ));
     expect(guidance.update(const LatLng(48.138215, 11.517741), english: false),
-        'In 50 Metern rechts abbiegen, in Teststraße.');
+        'Gleich rechts abbiegen, in Teststraße.');
   });
 
   test('close pair omits outgoing street names', () async {
@@ -266,7 +266,7 @@ void main() {
     ]);
     final guidance = VoiceGuidance()..setRoute(route);
     expect(guidance.update(const LatLng(48.1405, 11.57), english: false),
-        'In 60 Metern links, danach sofort rechts.');
+        'Gleich links, danach sofort rechts.');
   });
 
   test('keeps normal turn and way-type change on shallow geometry', () {
@@ -291,7 +291,7 @@ void main() {
         ],
       ));
     expect(guidance.update(const LatLng(48.138215, 11.517741), english: false),
-        'In 50 Metern rechts abbiegen, auf Radweg.');
+        'Gleich rechts abbiegen, auf Radweg.');
   });
 
   test('does not suppress slight offset turns with a way-type change', () {
@@ -318,7 +318,9 @@ void main() {
               enteringWayType: RouteWayType.cycleway),
         ],
       ));
-    expect(guidance.update(_start, english: false), isNull);
+    // The start lies 33 m before the turn: the approach is due.
+    expect(guidance.update(_start, english: false),
+        'Gleich leicht rechts, auf Straße, danach sofort leicht links, auf Radweg.');
     expect(guidance.update(const LatLng(48.1403, 11.57), english: false),
         'Hier leicht rechts, auf Straße, danach sofort leicht links, auf Radweg.');
   });
@@ -339,7 +341,7 @@ void main() {
       final suffix = entering == RouteWayType.road ? 'Straße' : 'Radweg';
       final guidance = VoiceGuidance()..setRoute(route);
       expect(guidance.update(const LatLng(48.1405, 11.57), english: false),
-          'In 60 Metern rechts abbiegen, auf $suffix.');
+          'Gleich rechts abbiegen, auf $suffix.');
       expect(guidance.update(const LatLng(48.1409, 11.57), english: false),
           'Hier rechts abbiegen, auf $suffix.');
     });
@@ -391,7 +393,7 @@ void main() {
       expect(
           VoiceGuidance.formatManeuver(route.maneuvers.last,
               english: false, distanceMeters: 60),
-          'In 60 Metern rechts abbiegen.');
+          'Gleich rechts abbiegen.');
     }
   });
 
@@ -410,7 +412,7 @@ void main() {
     ]);
     final guidance = VoiceGuidance()..setRoute(route);
     expect(guidance.update(const LatLng(48.1405, 11.57), english: false),
-        'In 60 Metern geradeaus weiterfahren, auf Radweg.');
+        'Gleich geradeaus weiterfahren, auf Radweg.');
   });
 
   test('pushing does not establish a cycling transition', () async {
@@ -449,6 +451,6 @@ void main() {
         ],
       ));
     expect(guidance.update(const LatLng(48.1405, 11.57), english: false),
-        'In 60 Metern links, auf Radweg, danach sofort rechts, auf Straße.');
+        'Gleich links, auf Radweg, danach sofort rechts, auf Straße.');
   });
 }

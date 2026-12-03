@@ -23,9 +23,10 @@ void main() {
   for (final english in [false, true]) {
     test('late automatic approach waits for the immediate turn ($english)', () {
       final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
-      expect(guidance.update(_at(61), english: english), isNull);
+      // Below 25 m the approach is skipped; the immediate prompt follows.
+      expect(guidance.update(_at(76), english: english), isNull);
       expect(
-          guidance.announceCurrentManeuver(_at(70), english: english), isNull);
+          guidance.announceCurrentManeuver(_at(77), english: english), isNull);
       expect(guidance.update(_at(80), english: english), isNull);
       expect(guidance.display(_at(80), english: english)?.text,
           'In 20 m ${english ? 'right' : 'rechts'}');
@@ -44,8 +45,8 @@ void main() {
       expect(
           guidance.update(_at(60), english: english),
           english
-              ? 'In 40 meters, turn right, onto Erste Straße.'
-              : 'In 40 Metern rechts abbiegen, in Erste Straße.');
+              ? 'Shortly, turn right, onto Erste Straße.'
+              : 'Gleich rechts abbiegen, in Erste Straße.');
       expect(guidance.update(_at(70), english: english), isNull);
       expect(guidance.update(_at(88), english: english),
           contains(english ? 'here' : 'Hier'));
@@ -55,10 +56,10 @@ void main() {
         () {
       final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
       expect(
-          guidance.announceCurrentManeuver(_at(70),
+          guidance.announceCurrentManeuver(_at(78),
               english: english, repeat: true),
-          english ? 'In 30 meters, turn right.' : 'In 30 Metern rechts.');
-      expect(guidance.update(_at(72), english: english), isNull);
+          english ? 'Shortly, turn right.' : 'Gleich rechts.');
+      expect(guidance.update(_at(80), english: english), isNull);
       expect(guidance.update(_at(88), english: english),
           contains(english ? 'here' : 'Hier'));
     });
@@ -67,7 +68,7 @@ void main() {
       final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
       const speed = 30 / 3.6;
       expect(
-          guidance.update(_at(50),
+          guidance.update(_at(52),
               english: english, speedMetersPerSecond: speed),
           isNull);
       expect(
@@ -86,8 +87,8 @@ void main() {
       expect(
           guidance.update(_at(41), english: english),
           english
-              ? 'In 60 meters, turn right, then immediately turn left.'
-              : 'In 60 Metern rechts, danach sofort links.');
+              ? 'Shortly, turn right, then immediately turn left.'
+              : 'Gleich rechts, danach sofort links.');
       expect(
           guidance.update(_at(90), english: english),
           english
@@ -176,19 +177,19 @@ void main() {
 
   test('replaced route recovers after a suppressed late approach', () {
     final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
-    expect(guidance.update(_at(70), english: false), isNull);
+    expect(guidance.update(_at(78), english: false), isNull);
     guidance.setRoute(_route([_turn(200, 'left', name: 'Neue Straße')]));
-    expect(guidance.resumeAt(_at(70)), isTrue);
-    expect(guidance.announceCurrentManeuver(_at(70), english: false),
-        'In 130 Metern links abbiegen, in Neue Straße.');
-    expect(guidance.update(_at(70), english: false), isNull);
+    expect(guidance.resumeAt(_at(78)), isTrue);
+    expect(guidance.announceCurrentManeuver(_at(78), english: false),
+        'In 100 Metern links abbiegen, in Neue Straße.');
+    expect(guidance.update(_at(78), english: false), isNull);
   });
 
   for (final speed in [0.0, -1.0, double.nan, double.infinity]) {
     test('unusable speed retains distance based guidance ($speed)', () {
       final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
       expect(
-          guidance.update(_at(70), english: false, speedMetersPerSecond: speed),
+          guidance.update(_at(78), english: false, speedMetersPerSecond: speed),
           isNull);
       expect(
           guidance.update(_at(90), english: false, speedMetersPerSecond: speed),

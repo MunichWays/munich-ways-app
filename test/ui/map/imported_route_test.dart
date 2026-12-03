@@ -31,7 +31,8 @@ class _Provider implements RoutingProvider {
   var ready = Completer<CycleRoute>();
   @override
   Future<CycleRoute> route(List<LatLng> coordinates,
-          {BRouterProfile profile = BRouterProfile.trekking}) =>
+          {BRouterProfile profile = BRouterProfile.trekking,
+          RouteStartHeading? startHeading}) =>
       ready.future;
 }
 

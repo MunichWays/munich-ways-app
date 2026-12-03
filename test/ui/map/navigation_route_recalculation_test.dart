@@ -121,6 +121,44 @@ void main() {
     expect(model.route.route!.points.first, model.position);
   });
 
+  test('the travel direction is only sent with the live fix as start',
+      () async {
+    // munichways-radlnavi #51: the new route starts the way the rider goes.
+    final provider = _Provider();
+    final model = _Model(provider);
+    addTearDown(model.dispose);
+    model.setRoutePlan(
+        start: Place('Start', model.position),
+        stops: const [],
+        destination: Place('Ziel', const LatLng(48.15, 11.58)));
+    await _settle();
+    expect(await model.startNavigation(), isTrue);
+    expect(provider.headings.single, isNull, reason: 'navigation start');
+    final heading = RouteStartHeading.fromBearing(271.6)!;
+    expect(
+        await model.recalculateRoute(
+            startPosition: Position(
+                latitude: 48.1425,
+                longitude: 11.5735,
+                timestamp: DateTime.now(),
+                accuracy: 6,
+                altitude: 0,
+                altitudeAccuracy: 0,
+                heading: 0,
+                headingAccuracy: 0,
+                speed: 4,
+                speedAccuracy: 0),
+            urgent: true,
+            startHeading: heading),
+        RouteRecalculation.updated);
+    expect(provider.headings.last, heading);
+    expect(provider.headings.last.toString(), '272 deg ±45');
+    // A one-shot fix may be older than the direction; it starts without.
+    expect(await model.recalculateRoute(urgent: true, startHeading: heading),
+        RouteRecalculation.updated);
+    expect(provider.headings.last, isNull);
+  });
+
   test('a newer plan supersedes a pending navigation recalculation', () async {
     final provider = _Provider();
     final model = _Model(provider);
@@ -153,9 +191,12 @@ class _Coverage implements RoutingCoverage {
 
 class _Provider implements RoutingProvider {
   bool fail = false;
+  final List<RouteStartHeading?> headings = [];
   @override
   Future<CycleRoute> route(List<LatLng> coordinates,
-      {BRouterProfile profile = BRouterProfile.trekking}) async {
+      {BRouterProfile profile = BRouterProfile.trekking,
+      RouteStartHeading? startHeading}) async {
+    headings.add(startHeading);
     if (fail) throw StateError('offline');
     return CycleRoute(coordinates, 1000, 300);
   }
