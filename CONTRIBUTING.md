@@ -156,8 +156,18 @@ script shares the counter and uses the Flutter version pinned in `.fvmrc`.
 After installation, stop the VS Code run, force-stop the app on the phone,
 unplug USB and open the app from its icon for a fresh standalone test.
 Keep app data for normal update tests. When a failure occurs, reconnect and
-collect logs before restarting the app. Profile/release app logging requires
-separate configuration; this launch setup does not enable diagnostic logging.
+collect logs before restarting the app. Release and profile builds normally log
+nothing. For a targeted log ride, add a local launch configuration
+`munich-ways-app (release mode, Logs)` identical to the release configuration
+but with `preLaunchTask` `Handy: Testbuild mit Logs vorbereiten`. That task
+passes `-DiagnosticLogging`, which writes `DIAGNOSTIC_LOGGING=true` to the
+defines file; the app then writes info, warning and error messages to logcat
+and to one file per app start in
+`Android/data/com.munichways.app/files/diagnostics/` (the newest five are
+kept), and shows `Testbuild N · Logs`. The file matters because Samsung
+phones overwrite the 16 MB logcat buffer within about 15 minutes. Run
+`Straßentest: Logs einsammeln` after the ride. Store builds
+never pass this define, and the next normal preparation removes it again.
 
 ## Quality principles
 
@@ -239,8 +249,11 @@ as a pass.
 
 ### Road test with the installed build
 
-1. Before launching the app, run `Straßentest: Vorbereiten`. This enlarges the
-   Android circular log buffer to 16 MB and clears old logs.
+1. Optional, before launching the app: run `Systemlog vorbereiten (optional)`.
+   It enlarges the Android circular log buffer to 16 MB and clears old logs.
+   App logs of a diagnostic test build do not need it. It only helps when a
+   problem may lie outside the app (crash, Android ending the app, Bluetooth
+   audio, GPS hardware) and occurs in the last minutes before collection.
 2. Start `Run Without Debugging`, wait for the app, and test it immediately.
 3. Unplug USB. This ends the VS Code run while the installed app remains on the
    phone and can continue running.
@@ -248,7 +261,8 @@ as a pass.
 5. Reconnect USB after the ride without first restarting the app.
 6. Run `Straßentest: Logs einsammeln`. Main, system, crash, and Flutter logs are
    written below `.diagnostics/`, together with a memory snapshot if the app is
-   still running.
+   still running. App log files of a diagnostic test build are copied to
+   `.diagnostics/road-test-<time>-app/`.
 7. Report the exact local time and observed behavior so the log can be matched
    to the event.
 

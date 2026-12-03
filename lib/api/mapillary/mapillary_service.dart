@@ -30,12 +30,14 @@ Future<MapillaryThumbDataModel> getSinglePostData(String imageId) async {
   String encodedUrl = Uri.encodeFull(buffer.toString());
 
   try {
+    // A stalled request kept the street details photo spinning forever. The
+    // catch below already falls back to "no photo".
     final response = await http.get(
       Uri.parse(encodedUrl),
       headers: {
         HttpHeaders.contentTypeHeader: "application/json",
       },
-    );
+    ).timeout(const Duration(seconds: 10));
 
     if (response.statusCode == 200) {
       final item = response.jsonBody();

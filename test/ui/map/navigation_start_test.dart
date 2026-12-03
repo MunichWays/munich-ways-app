@@ -278,7 +278,8 @@ class _Provider implements RoutingProvider, RouteComfortProvider {
   var fail = false;
   @override
   Future<CycleRoute> route(List<LatLng> coordinates,
-      {BRouterProfile profile = BRouterProfile.trekking}) {
+      {BRouterProfile profile = BRouterProfile.trekking,
+      RouteStartHeading? startHeading}) {
     requests.add(List.of(coordinates));
     if (fail) return Future.error(StateError('offline'));
     return reply.future;

@@ -14,7 +14,8 @@ import 'package:provider/provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  await _startupStep('Enabling edge-to-edge',
+      () => SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   // Decide before settings/camera writes can make a fresh install look like an
   // update. Only small local files are touched; network POIs stay independent.
   var showSafetyNotice = false;
@@ -30,8 +31,10 @@ Future<void> main() async {
   final localeController = AppLocaleController();
   final themeController = AppThemeController();
   final energySavingController = EnergySavingController();
-  await themeController.load();
-  await energySavingController.start();
+  // Settings are optional for the first frame: a failing or hanging storage
+  // call must not keep the app on the splash screen. Defaults apply instead.
+  await _startupStep('Loading theme settings', themeController.load);
+  await _startupStep('Starting energy saving', energySavingController.start);
   themeController.setEnergySavingEnabled(
     energySavingController.effectiveEnabled,
   );
@@ -49,6 +52,14 @@ Future<void> main() async {
     energySavingController: energySavingController,
   ));
   localeController.load();
+}
+
+Future<void> _startupStep(String name, Future<void> Function() step) async {
+  try {
+    await step().timeout(const Duration(seconds: 3));
+  } catch (error, stackTrace) {
+    log.w('$name failed', error: error, stackTrace: stackTrace);
+  }
 }
 
 class MunichWaysApp extends StatelessWidget {

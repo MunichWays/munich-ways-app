@@ -81,16 +81,8 @@ void main() {
       ),
       'Route verlassen.',
     );
-    expect(
-      offRouteSpokenMessage(
-        english: false,
-        automaticRerouting: true,
-        firstAnnouncement: false,
-        lastAutomaticAnnouncement: true,
-      ),
-      'Letzte automatische Neuberechnung in Kürze. Keine weiteren Ansagen '
-      'außerhalb der Route.',
-    );
+    // The last automatic attempt has no extra notice (#312): only a pause
+    // is announced, once, when the third route is left as well.
   });
 
   test('English off-route announcement uses an unambiguous phrase', () {
@@ -110,6 +102,19 @@ void main() {
       ),
       'Off route.',
     );
+  });
+
+  test('a missed turn is named as such, shortened when repeated', () {
+    String message({required bool first, bool english = false}) =>
+        offRouteSpokenMessage(
+            english: english,
+            automaticRerouting: true,
+            firstAnnouncement: first,
+            missedTurn: true);
+    expect(message(first: true), 'Abbiegung verpasst. Neuberechnung folgt.');
+    expect(message(first: false), 'Abbiegung verpasst.');
+    expect(message(first: true, english: true),
+        'Missed turn. Recalculation follows.');
   });
 
   testWidgets('left-side controls include the position button', (tester) async {

@@ -267,7 +267,8 @@ class _Provider implements RoutingProvider {
   bool fail = false;
   @override
   Future<CycleRoute> route(List<LatLng> coordinates,
-      {BRouterProfile profile = BRouterProfile.trekking}) async {
+      {BRouterProfile profile = BRouterProfile.trekking,
+      RouteStartHeading? startHeading}) async {
     if (fail) throw StateError('offline');
     return CycleRoute(coordinates, 1000, 300);
   }

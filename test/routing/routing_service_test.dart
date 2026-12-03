@@ -47,6 +47,39 @@ void main() {
     expect(fallback.calls, 2);
   });
 
+  test('the start heading reaches every RadlNavi variant, never BRouter',
+      () async {
+    final api = _DiscoveryProvider();
+    final fallback = _FakeProvider();
+    final service = RoutingService(
+        radlNavi: api,
+        bRouter: fallback,
+        radlNaviCoverage: _FakeCoverage({munich, rosenheim}));
+    final heading = RouteStartHeading.fromBearing(90)!;
+    Future<CycleRoute> request(
+            {bool direct = false,
+            bool discovery = false,
+            List<LatLng> coordinates = const [munich, rosenheim]}) =>
+        service.route(coordinates,
+            mode: RoutingMode.automatic,
+            bRouterProfile: BRouterProfile.trekking,
+            direct: direct,
+            discovery: discovery,
+            urgent: true,
+            startHeading: heading);
+    await request();
+    await request(direct: true);
+    await request(discovery: true);
+    expect(api.headings, [heading, heading, heading]);
+
+    // BRouter has no start direction: as before, outside coverage and on a
+    // RadlNavi failure.
+    await request(coordinates: const [munich, berlin]);
+    api.fail = true;
+    await request(direct: true);
+    expect(fallback.headings, [null, null]);
+  });
+
   test('automatic mode uses RadlNavi when all coordinates are covered',
       () async {
     final radlNavi = _FakeProvider();
@@ -176,6 +209,52 @@ void main() {
   });
 
   test(
+      'an urgent recalculation waits 20 s for RadlNavi (field test 02.12.2026)',
+      () {
+    final service = RoutingService(
+      radlNavi: _FakeProvider(),
+      bRouter: _FakeProvider(),
+      radlNaviCoverage: _FakeCoverage({munich}),
+    );
+    // 10.6-13.2 s answers fell back to BRouter at the former 10 s.
+    expect(service.urgentRequestTimeout, const Duration(seconds: 20));
+    expect(
+        service.urgentRequestTimeout, lessThan(service.bRouterRequestTimeout));
+  });
+
+  test('an urgent recalculation uses the shorter budgets', () async {
+    final stalled = Completer<CycleRoute>();
+    final stalledFallback = Completer<CycleRoute>();
+    final service = RoutingService(
+      radlNavi: _FakeProvider(result: stalled.future),
+      bRouter: _FakeProvider(result: stalledFallback.future),
+      radlNaviCoverage: _FakeCoverage({munich, rosenheim}),
+      urgentRequestTimeout: const Duration(milliseconds: 10),
+      urgentBRouterRequestTimeout: const Duration(milliseconds: 10),
+    );
+    // The default budgets (20 s + 75 s) would keep this pending.
+    await expectLater(
+        service.route(const [munich, rosenheim],
+            mode: RoutingMode.automatic,
+            bRouterProfile: BRouterProfile.trekking,
+            urgent: true),
+        throwsA(isA<TimeoutException>()));
+
+    final quickFallback = _FakeProvider();
+    final fallbackService = RoutingService(
+      radlNavi: _FakeProvider(result: Completer<CycleRoute>().future),
+      bRouter: quickFallback,
+      radlNaviCoverage: _FakeCoverage({munich, rosenheim}),
+      urgentRequestTimeout: const Duration(milliseconds: 10),
+    );
+    await fallbackService.route(const [munich, rosenheim],
+        mode: RoutingMode.automatic,
+        bRouterProfile: BRouterProfile.trekking,
+        urgent: true);
+    expect(quickFallback.calls, 1);
+  });
+
+  test(
       'persisted shortest and explicit direct use RadlNavi with fastbike fallback',
       () async {
     final primary = _DirectProvider();
@@ -283,14 +362,17 @@ class _FakeProvider implements RoutingProvider {
   final Future<CycleRoute>? _result;
   int calls = 0;
   BRouterProfile? lastProfile;
+  final List<RouteStartHeading?> headings = [];
 
   @override
   Future<CycleRoute> route(
     List<LatLng> coordinates, {
     BRouterProfile profile = BRouterProfile.trekking,
+    RouteStartHeading? startHeading,
   }) async {
     calls++;
     lastProfile = profile;
+    headings.add(startHeading);
     if (error case final error?) throw error;
     final result = _result;
     if (result != null) return result;
@@ -308,8 +390,10 @@ class _DirectProvider extends _FakeProvider implements DirectRoutingProvider {
   int directCalls = 0;
   bool fail = false;
   @override
-  Future<CycleRoute> routeDirect(List<LatLng> coordinates) async {
+  Future<CycleRoute> routeDirect(List<LatLng> coordinates,
+      {RouteStartHeading? startHeading}) async {
     directCalls++;
+    headings.add(startHeading);
     if (fail) throw StateError('unavailable');
     if (result != null) return result!;
     return CycleRoute(coordinates, 100, 20);
@@ -321,8 +405,10 @@ class _DiscoveryProvider extends _DirectProvider
   int discoveryCalls = 0;
   bool failDiscovery = false;
   @override
-  Future<CycleRoute> routeDiscovery(List<LatLng> coordinates) async {
+  Future<CycleRoute> routeDiscovery(List<LatLng> coordinates,
+      {RouteStartHeading? startHeading}) async {
     discoveryCalls++;
+    headings.add(startHeading);
     if (failDiscovery) throw StateError('Discovery unavailable');
     return CycleRoute(coordinates, 120, 30,
         analysisContext: RouteAnalysisContext(const [], variant: 'discovery'));

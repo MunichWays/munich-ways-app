@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:munich_ways/api/api_exception.dart';
 import 'package:munich_ways/api/radlnavi_api.dart';
 import 'package:munich_ways/model/route.dart';
+import 'package:munich_ways/routing/routing_provider.dart';
 
 void main() {
   test(
@@ -46,6 +47,54 @@ void main() {
     expect(actualRoute.comfort?.sufficientCoverage, isTrue);
     expect(actualRoute.comfort?.distribution.green, 68);
     expect(actualRoute.comfort?.distribution.unrated, 5);
+  });
+
+  group('start heading of a recalculation (radlnavi #51)', () {
+    const start = LatLng(48.1437, 11.5362);
+    const stop = LatLng(48.1440, 11.5400);
+    const destination = LatLng(48.1440, 11.5450);
+    const body =
+        '{"code":"Ok","routes":[{"geometry":{"type":"LineString","coordinates":[[11.5362,48.1437],[11.545,48.144]]},"legs":[{"steps":[]}],"distance":700,"duration":150}]}';
+
+    test('is sent as bearings of the start only', () async {
+      final bearings = <String?>[];
+      final api = RadlNaviApi(client: MockClient((request) async {
+        bearings.add(request.url.queryParameters['bearings']);
+        return Response(body, 200,
+            headers: {'content-type': 'application/json; charset=UTF-8'});
+      }));
+      final heading = RouteStartHeading.fromBearing(270)!;
+      await api.route(const [start, destination], startHeading: heading);
+      await api.route(const [start, stop, destination], startHeading: heading);
+      await api.route(const [start, destination]);
+      expect(bearings, ['270,45;', '270,45;;', null]);
+    });
+
+    test('reaches the Direct and Discovery endpoints', () async {
+      final requests = <Uri>[];
+      final api = RadlNaviApi(client: MockClient((request) async {
+        requests.add(request.url);
+        return Response(body, 200, headers: {
+          'content-type': 'application/json; charset=UTF-8',
+          if (request.url.host == 'api.radlnavi.munichways.de') ...{
+            'x-direct-api-url': 'https://direct.example',
+            'x-discovery-api-url': 'https://discovery.example',
+          },
+        });
+      }));
+      final heading = RouteStartHeading.fromBearing(90)!;
+      await api.route(const [start, destination]);
+      await api.routeDirect(const [start, destination], startHeading: heading);
+      await api
+          .routeDiscovery(const [start, destination], startHeading: heading);
+      expect(requests.map((uri) => uri.host), [
+        'api.radlnavi.munichways.de',
+        'direct.example',
+        'discovery.example',
+      ]);
+      expect(requests.skip(1).map((uri) => uri.queryParameters['bearings']),
+          ['90,45;', '90,45;']);
+    });
   });
 
   test('parses OSRM turn-by-turn maneuvers', () async {
@@ -118,6 +167,59 @@ void main() {
     expect(route.duration, 60);
     expect(route.navigationDistance, closeTo(200 * 2 / 3, 0.01));
     expect(route.navigationDuration, closeTo(60 * 2 / 3, 0.01));
+  });
+
+  test('keeps all maneuvers of a round trip with shared walking access',
+      () async {
+    // Start and destination share the same pushed access. Its final walking
+    // step begins exactly at the first outbound turn.
+    const access = [11.5700, 48.1400], turn = [11.5710, 48.1400];
+    const north = [11.5710, 48.1420], west = [11.5700, 48.1420];
+    Map<String, dynamic> step(String mode, String type, List<double> at) => {
+          'mode': mode,
+          'maneuver': {'type': type, 'modifier': 'right', 'location': at},
+        };
+    final api = RadlNaviApi(
+        client: MockClient((_) async => Response(
+            jsonEncode({
+              'code': 'Ok',
+              'routes': [
+                {
+                  'geometry': {
+                    'type': 'LineString',
+                    'coordinates': [access, turn, north, west, turn, access],
+                  },
+                  'distance': 700,
+                  'duration': 180,
+                  'legs': [
+                    {
+                      'steps': [
+                        step('pushing bike', 'depart', access),
+                        step('cycling', 'turn', turn),
+                        step('cycling', 'turn', north),
+                        step('cycling', 'turn', west),
+                        step('pushing bike', 'turn', turn),
+                        step('pushing bike', 'arrive', access),
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=UTF-8'})));
+
+    final route = await api
+        .route(const [LatLng(48.1400, 11.5700), LatLng(48.1400, 11.5700)]);
+
+    expect(route.maneuvers.map((maneuver) => maneuver.location), const [
+      LatLng(48.1400, 11.5700),
+      LatLng(48.1400, 11.5710),
+      LatLng(48.1420, 11.5710),
+      LatLng(48.1420, 11.5700),
+    ]);
+    expect(route.points.last, const LatLng(48.1400, 11.5710));
+    expect(route.destinationConnector.first, const LatLng(48.1400, 11.5710));
   });
 
   for (final mode in ['walking', 'pushing bike']) {

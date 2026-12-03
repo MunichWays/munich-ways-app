@@ -1,8 +1,37 @@
+import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
+import 'package:munich_ways/common/diagnostic_log_file.dart';
+
+/// Opt-in device logging for local release/profile test builds, set via
+/// `--dart-define=DIAGNOSTIC_LOGGING=true` by
+/// `tool/run_local_test_build.ps1 -DiagnosticLogging`. Store builds never pass
+/// it and therefore keep logging nothing outside debug builds.
+const diagnosticLogging = bool.fromEnvironment('DIAGNOSTIC_LOGGING');
 
 var log = Logger(
+  filter: createLogFilter(
+      diagnosticLogging: diagnosticLogging, debugBuild: kDebugMode),
   printer: CustomPrinter(),
+  output: createLogOutput(
+      diagnosticLogging: diagnosticLogging, debugBuild: kDebugMode),
 );
+
+/// Diagnostic release/profile builds also write a file on the device, because
+/// a long ride overflows the logcat buffer.
+LogOutput createLogOutput(
+    {required bool diagnosticLogging, required bool debugBuild}) {
+  if (debugBuild || !diagnosticLogging) return ConsoleOutput();
+  return MultiOutput([ConsoleOutput(), DiagnosticFileOutput()]);
+}
+
+/// Debug builds keep every level. Diagnostic release/profile builds keep info
+/// and above only: navigation, rerouting and junction events fit a long ride
+/// into the logcat buffer, and debug-level response bodies stay off the device.
+LogFilter createLogFilter(
+    {required bool diagnosticLogging, required bool debugBuild}) {
+  if (debugBuild || !diagnosticLogging) return DevelopmentFilter();
+  return ProductionFilter()..level = Level.info;
+}
 
 /// One Line Logprinter
 ///

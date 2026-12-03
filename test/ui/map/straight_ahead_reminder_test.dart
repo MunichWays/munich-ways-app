@@ -37,8 +37,8 @@ void main() {
         expect(
             guidance.update(at(50), english: english),
             english
-                ? 'In 50 meters, turn left, onto Maximiliansplatz.'
-                : 'In 50 Metern links abbiegen, auf Maximiliansplatz.');
+                ? 'Shortly, turn left, onto Maximiliansplatz.'
+                : 'Gleich links abbiegen, auf Maximiliansplatz.');
         final now = guidance.update(at(95), english: english);
         if (gap > 1000) {
           final distance = gap == 1400 ? '1.4' : '1.0';
@@ -105,8 +105,8 @@ void main() {
       expect(
           reminders.single,
           startsWith(english
-              ? 'Continue straight. In 710 meters'
-              : 'Weiter geradeaus. In 710 Metern'));
+              ? 'Continue straight. In 700 meters'
+              : 'Weiter geradeaus. In 700 Metern'));
       expect(
           reminders.single, contains(english ? 'large junction' : 'Kreuzung'));
       // Leave room for the continuity match on curved real geometry; exact
@@ -179,7 +179,7 @@ void main() {
     advanceSilently(guidance, 0.0036, 0.0067);
     expect(
       guidance.update(nearTurn, english: false),
-      'In 60 Metern rechts abbiegen.',
+      'Gleich rechts abbiegen.',
     );
     expect(guidance.update(nearTurn, english: false), isNull);
   });
@@ -265,8 +265,8 @@ void main() {
     final nearTurn = LatLng(start.latitude + 0.0067, start.longitude);
 
     expect(guidance.resumeAt(nearTurn), isTrue);
-    expect(guidance.update(nearTurn, english: false),
-        'In 60 Metern rechts abbiegen.');
+    expect(
+        guidance.update(nearTurn, english: false), 'Gleich rechts abbiegen.');
   });
 
   test('enabling voice at the midpoint does not produce a second prompt', () {

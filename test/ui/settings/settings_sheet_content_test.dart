@@ -421,6 +421,7 @@ class _UnusedProvider implements RoutingProvider {
   Future<CycleRoute> route(
     List<LatLng> coordinates, {
     BRouterProfile profile = BRouterProfile.trekking,
+    RouteStartHeading? startHeading,
   }) async =>
       throw StateError('Routing is not expected in this widget test.');
 }

@@ -53,7 +53,9 @@ class MapNavigationHeaderBar extends StatelessWidget {
     if (maneuver.type == 'arrive') return Icons.location_on;
     if (maneuver.type == 'roundabout' ||
         maneuver.type == 'rotary' ||
-        maneuver.type == 'roundabout turn') {
+        maneuver.type == 'roundabout turn' ||
+        maneuver.type == 'exit roundabout' ||
+        maneuver.type == 'exit rotary') {
       return Icons.roundabout_right;
     }
     return switch (maneuver.modifier) {
@@ -173,7 +175,11 @@ class MapNavigationHeaderBar extends StatelessWidget {
         : null;
     final destinationReached = guidanceDisplay?.isFinalDestination ?? false;
     final Widget stats;
-    switch (route.state) {
+    // A navigation refresh keeps the previous route active until a new one is
+    // ready; the header still shows the calculation and blocks another tap.
+    final routeState =
+        model.routeRecalculationPending ? MapRouteState.LOADING : route.state;
+    switch (routeState) {
       case MapRouteState.LOADING:
         stats = Text(
           context.l10n.isEnglish
@@ -204,7 +210,7 @@ class MapNavigationHeaderBar extends StatelessWidget {
         break;
     }
 
-    final refreshEnabled = route.state != MapRouteState.LOADING;
+    final refreshEnabled = routeState != MapRouteState.LOADING;
     final routeReadyToStart = route.state == MapRouteState.SHOWN &&
         route.route != null &&
         !model.navigationStarted;

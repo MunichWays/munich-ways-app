@@ -149,6 +149,24 @@ function Collect-RoadTest {
             Add-Content -LiteralPath $summaryFile -Encoding utf8
     }
 
+    # Diagnostic test builds also write app log files on the device, because
+    # logcat only keeps the last minutes on Samsung phones.
+    $appLogDirectory = Join-Path $diagnosticsDirectory "road-test-$timestamp-app"
+    $deviceLogDirectory = "/sdcard/Android/data/$applicationId/files/diagnostics"
+    # 'ls' inside the device shell keeps a missing directory off stderr, which
+    # would otherwise stop this script under ErrorActionPreference=Stop.
+    $deviceLogs = @(& $adb -s $device shell "ls $deviceLogDirectory 2>/dev/null" |
+        Where-Object { $_ -like '*.log' })
+    if ($deviceLogs.Count -gt 0) {
+        New-Item -ItemType Directory -Force -Path $appLogDirectory | Out-Null
+        foreach ($name in $deviceLogs) {
+            & $adb -s $device pull "$deviceLogDirectory/$($name.Trim())" $appLogDirectory | Out-Null
+        }
+        Write-Output "App-Logs gespeichert: $appLogDirectory ($($deviceLogs.Count) Dateien)"
+    } else {
+        Write-Output 'Keine App-Logdateien gefunden (nur Testbuilds mit Logs schreiben sie).'
+    }
+
     Write-Output "Straßentest-Log gespeichert: $logFile"
     Write-Output "Zusammenfassung: $summaryFile"
 }

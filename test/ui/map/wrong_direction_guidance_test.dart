@@ -270,4 +270,53 @@ void main() {
     guidance.setRoute(northbound());
     expect(guidance.display(at(100), english: true)?.modifier, 'right');
   });
+
+  group('wrong direction needs a consistent position (field test 01.12.2026)',
+      () {
+    // App navigation observes every fix after the direction update.
+    String? fix(Ride ride, double meters, int seconds) {
+      ride.fix(meters, seconds);
+      ride.guidance.observeFix(at(meters),
+          fixTime: ride.epoch.add(Duration(seconds: seconds)),
+          speedMetersPerSecond: 5,
+          horizontalAccuracyMeters: 5);
+      return ride.guidance
+          .update(at(meters), english: false, speedMetersPerSecond: 5);
+    }
+
+    test('one fix jumping back to the route start does not ask to turn around',
+        () {
+      // 07:57: one fix jumped from 80 m back to 7 m on the route.
+      final ride = Ride();
+      ride.guidance.setRoute(northbound());
+      final texts = <String?>[];
+      var second = 0;
+      for (var meters = 0.0; meters <= 80; meters += 5) {
+        texts.add(fix(ride, meters, second++));
+      }
+      texts.add(fix(ride, 7, second++));
+      expect(ride.guidance.wrongDirection, isFalse);
+      for (var meters = 90.0; meters <= 150; meters += 5) {
+        texts.add(fix(ride, meters, second++));
+      }
+      expect(ride.guidance.wrongDirection, isFalse);
+      expect(texts, isNot(contains(startsWith('Bitte wenden'))));
+    });
+
+    test('riding back along the route still asks to turn around', () {
+      final ride = Ride();
+      ride.guidance.setRoute(northbound());
+      var second = 0;
+      for (var meters = 0.0; meters <= 120; meters += 5) {
+        fix(ride, meters, second++);
+      }
+      final texts = <String?>[];
+      for (var meters = 115.0; meters >= 80; meters -= 5) {
+        texts.add(fix(ride, meters, second++));
+      }
+      expect(ride.guidance.wrongDirection, isTrue);
+      expect(texts.whereType<String>(),
+          contains('Bitte wenden, sobald es sicher möglich ist.'));
+    });
+  });
 }

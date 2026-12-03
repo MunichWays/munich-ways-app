@@ -258,9 +258,12 @@ void main() {
     h.model.routeStart = null;
     h.model.locationState = LocationState.FOLLOW_AND_ROTATE_MAP;
     await h.model.startNavigation();
+    final previous = h.model.route;
     h.model.gpsError = StateError('GPS and cached position unavailable');
     expect(await h.model.refreshRoute(), isFalse);
-    expect(h.model.route.state, MapRouteState.ERROR);
+    // Navigation keeps its previous route; the attempt is finished, not stuck.
+    expect(h.model.route, same(previous));
+    expect(h.model.routeRecalculationPending, isFalse);
     expect(h.model.navigationStarted, isTrue);
     h.model.gpsError = null;
     expect(await h.model.refreshRoute(), isTrue);
@@ -1005,7 +1008,8 @@ class VariantApi
   Completer<CycleRoute>? discoveryReply;
   final discoveryRequests = <List<LatLng>>[];
   @override
-  Future<CycleRoute> routeDiscovery(List<LatLng> coordinates) async {
+  Future<CycleRoute> routeDiscovery(List<LatLng> coordinates,
+      {RouteStartHeading? startHeading}) async {
     discoveryCalls++;
     discoveryRequests.add(coordinates);
     if (discoveryReply != null) return discoveryReply!.future;
@@ -1020,14 +1024,16 @@ class VariantApi
   final analyses = <String, List<Completer<RouteComfort>>>{};
   @override
   Future<CycleRoute> route(List<LatLng> coordinates,
-      {BRouterProfile profile = BRouterProfile.trekking}) async {
+      {BRouterProfile profile = BRouterProfile.trekking,
+      RouteStartHeading? startHeading}) async {
     standardCalls++;
     standardRequests.add(coordinates);
     return result(false, coordinates);
   }
 
   @override
-  Future<CycleRoute> routeDirect(List<LatLng> coordinates) {
+  Future<CycleRoute> routeDirect(List<LatLng> coordinates,
+      {RouteStartHeading? startHeading}) {
     requests.add(coordinates);
     final pending = Completer<CycleRoute>();
     direct.add(pending);
@@ -1051,7 +1057,8 @@ class Fallback implements RoutingProvider {
   bool fail = false;
   @override
   Future<CycleRoute> route(List<LatLng> coordinates,
-      {BRouterProfile profile = BRouterProfile.trekking}) async {
+      {BRouterProfile profile = BRouterProfile.trekking,
+      RouteStartHeading? startHeading}) async {
     calls++;
     if (fail) throw StateError('fallback offline');
     return CycleRoute(coordinates, 100, 30, supportsVoiceGuidance: false);

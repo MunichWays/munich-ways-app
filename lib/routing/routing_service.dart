@@ -16,6 +16,9 @@ class RoutingService {
     this.directRequestTimeout = const Duration(seconds: 45),
     this.bRouterRequestTimeout = const Duration(seconds: 75),
     this.comfortRequestTimeout = const Duration(seconds: 60),
+    this.urgentRequestTimeout = const Duration(seconds: 20),
+    this.urgentDirectRequestTimeout = const Duration(seconds: 20),
+    this.urgentBRouterRequestTimeout = const Duration(seconds: 20),
   });
 
   final RoutingProvider radlNavi;
@@ -26,6 +29,19 @@ class RoutingService {
   final Duration directRequestTimeout;
   final Duration bRouterRequestTimeout;
   final Duration comfortRequestTimeout;
+
+  /// Budgets for an automatic recalculation while riding off the route. The
+  /// shown route stays usable meanwhile, and a failed attempt is retried, so a
+  /// stalled server must not hold the rider for up to 95 s per attempt.
+  ///
+  /// Field test 02.12.2026: RadlNavi answered recalculations of a 12 km
+  /// route in 10.6-13.2 s, just beyond the former 10 s. Each BRouter
+  /// fallback lost the big-junction guidance and started 40 m behind the
+  /// rider, so three recalculations in a row followed. 20 s, as for Direct
+  /// and BRouter, is cheaper than such a fallback.
+  final Duration urgentRequestTimeout;
+  final Duration urgentDirectRequestTimeout;
+  final Duration urgentBRouterRequestTimeout;
 
   bool get supportsVariants => radlNavi is DirectRoutingProvider;
   bool get supportsDiscovery => radlNavi is DiscoveryRoutingProvider;
@@ -51,7 +67,16 @@ class RoutingService {
     required BRouterProfile bRouterProfile,
     bool direct = false,
     bool discovery = false,
+    bool urgent = false,
+    RouteStartHeading? startHeading,
   }) async {
+    final standardTimeout = urgent ? urgentRequestTimeout : requestTimeout;
+    final directTimeout =
+        urgent ? urgentDirectRequestTimeout : directRequestTimeout;
+    final bRouterTimeout =
+        urgent ? urgentBRouterRequestTimeout : bRouterRequestTimeout;
+    Future<CycleRoute> withBRouter(BRouterProfile profile) =>
+        _routeWithBRouter(coordinates, profile, bRouterTimeout);
     if (coordinates.length < 2) {
       throw ArgumentError.value(
         coordinates,
@@ -71,37 +96,39 @@ class RoutingService {
             : bRouterProfile;
     if ((!useDirect && mode == RoutingMode.bRouterEverywhere) ||
         !await _allCoordinatesCovered(coordinates)) {
-      return _routeWithBRouter(coordinates, fallbackProfile);
+      return withBRouter(fallbackProfile);
     }
 
     final provider = radlNavi;
     if (useDirect && provider is! DirectRoutingProvider) {
-      return _routeWithBRouter(coordinates, fallbackProfile);
+      return withBRouter(fallbackProfile);
     }
 
     if (!useDirect && discovery && provider is! DiscoveryRoutingProvider) {
-      return _routeWithBRouter(coordinates, BRouterProfile.trekking);
+      return withBRouter(BRouterProfile.trekking);
     }
 
     try {
       if (useDirect) {
         return await (provider as DirectRoutingProvider)
-            .routeDirect(coordinates)
-            .timeout(directRequestTimeout);
+            .routeDirect(coordinates, startHeading: startHeading)
+            .timeout(directTimeout);
       }
       if (discovery) {
         return await (provider as DiscoveryRoutingProvider)
-            .routeDiscovery(coordinates)
-            .timeout(directRequestTimeout);
+            .routeDiscovery(coordinates, startHeading: startHeading)
+            .timeout(directTimeout);
       }
-      return await provider.route(coordinates).timeout(requestTimeout);
+      return await provider
+          .route(coordinates, startHeading: startHeading)
+          .timeout(standardTimeout);
     } catch (error, stackTrace) {
       log.i(
         'RadlNavi routing unavailable; falling back to BRouter',
         error: error,
         stackTrace: stackTrace,
       );
-      return _routeWithBRouter(coordinates, fallbackProfile);
+      return withBRouter(fallbackProfile);
     }
   }
 
@@ -115,8 +142,7 @@ class RoutingService {
   Future<CycleRoute> _routeWithBRouter(
     List<LatLng> coordinates,
     BRouterProfile profile,
+    Duration timeout,
   ) =>
-      bRouter
-          .route(coordinates, profile: profile)
-          .timeout(bRouterRequestTimeout);
+      bRouter.route(coordinates, profile: profile).timeout(timeout);
 }

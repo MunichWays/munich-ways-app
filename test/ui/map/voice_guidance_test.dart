@@ -460,7 +460,7 @@ void main() {
 
     expect(
       guidance.announceCurrentManeuver(start, english: false),
-      'In 110 Metern rechts abbiegen.',
+      'In 100 Metern rechts abbiegen.',
     );
     expect(
       guidance.announceCurrentManeuver(start, english: false),
@@ -483,7 +483,7 @@ void main() {
 
     expect(
       guidance.announceCurrentManeuver(start, english: false),
-      'In 110 Metern rechts abbiegen.',
+      'In 100 Metern rechts abbiegen.',
     );
     expect(
       guidance.announceCurrentManeuver(
@@ -491,7 +491,7 @@ void main() {
         english: false,
         repeat: true,
       ),
-      'In 110 Metern rechts abbiegen.',
+      'In 100 Metern rechts abbiegen.',
     );
   });
 
@@ -505,7 +505,7 @@ void main() {
 
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern rechts abbiegen.',
+      'Gleich rechts abbiegen.',
     );
     expect(guidance.update(beforeTurn, english: false), isNull);
     expect(
@@ -549,7 +549,7 @@ void main() {
 
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern rechts abbiegen.',
+      'Gleich rechts abbiegen.',
     );
   });
 
@@ -572,7 +572,7 @@ void main() {
 
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern rechts abbiegen.',
+      'Gleich rechts abbiegen.',
     );
     expect(
       guidance.update(const LatLng(48.1409, 11.5700), english: false),
@@ -648,7 +648,7 @@ void main() {
         english: false,
         speedMetersPerSecond: 20 / 3.6,
       ),
-      'In 60 Metern links abbiegen.',
+      'Gleich links abbiegen.',
     );
     expect(
       movingGuidance
@@ -685,7 +685,7 @@ void main() {
         english: false,
         distanceMeters: 50,
       ),
-      'In 50 Metern im Kreisverkehr die zweite Ausfahrt nehmen.',
+      'Gleich im Kreisverkehr die zweite Ausfahrt nehmen.',
     );
     expect(
       VoiceGuidance.formatManeuver(
@@ -735,7 +735,7 @@ void main() {
     );
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern links abbiegen.',
+      'Gleich links abbiegen.',
     );
   });
 
@@ -782,11 +782,64 @@ void main() {
 
     expect(
       guidance.update(beforeTurn, english: false),
-      'In 60 Metern rechts, danach sofort links.',
+      'Gleich rechts, danach sofort links.',
     );
   });
 
-  test('ignores the offset straight crossing at Balanstraße', () {
+  for (final jog in [
+    (name: 'kerb offset', forward: 6.0, lateral: 3.0, announced: false),
+    (
+      name: 'Königsplatz-like jog',
+      forward: 14.0,
+      lateral: 11.0,
+      announced: true
+    ),
+  ]) {
+    test('offset crossing: ${jog.name}', () {
+      LatLng east(LatLng point, double meters) =>
+          const Distance().offset(point, meters, 90);
+      final firstTurn = east(start, 60);
+      final secondTurn =
+          const Distance().offset(east(firstTurn, jog.forward), jog.lateral, 0);
+      final end = east(secondTurn, 100);
+      final guidance = VoiceGuidance()
+        ..setRoute(CycleRoute(
+          [start, firstTurn, secondTurn, end],
+          180,
+          45,
+          maneuvers: [
+            RouteManeuver(
+                location: firstTurn, type: 'turn', modifier: 'slight left'),
+            RouteManeuver(
+                location: secondTurn, type: 'turn', modifier: 'slight right'),
+          ],
+        ));
+      // Only a kerb-level jog (at most 10 m) is treated as going straight.
+      expect(
+          guidance.display(firstTurn, english: false)?.text,
+          jog.announced
+              ? 'Hier leicht links halten, danach sofort leicht rechts'
+              : isNull);
+      expect(
+          guidance.update(firstTurn, english: false),
+          jog.announced
+              ? 'Hier leicht links, danach sofort leicht rechts.'
+              : isNull);
+    });
+  }
+
+  test('describes guidance state for logs without coordinates', () {
+    final guidance = VoiceGuidance()
+      ..setRoute(routeWith(const RouteManeuver(
+          location: turn, type: 'turn', modifier: 'right')));
+    expect(guidance.guidanceDiagnostics,
+        matches(RegExp(r'^progress 0 m, next turn/right at 11\d m$')));
+    guidance.update(turn, english: false);
+    expect(guidance.guidanceDiagnostics, startsWith('progress 11'));
+    expect(guidance.guidanceDiagnostics, isNot(contains('48.')));
+  });
+
+  test('announces the offset crossing at Balanstraße', () {
     const startOnCyclePath = LatLng(48.104805, 11.605651);
     final guidance = VoiceGuidance()
       ..setRoute(CycleRoute(
@@ -820,8 +873,12 @@ void main() {
         ],
       ));
 
-    expect(guidance.display(startOnCyclePath, english: false), isNull);
-    expect(guidance.update(startOnCyclePath, english: false), isNull);
+    // The 21 m jog moves the rider across the junction; it is not straight.
+    expect(guidance.display(startOnCyclePath, english: false)?.text,
+        'In 40 m links, danach sofort leicht rechts');
+    const firstTurn = LatLng(48.104743, 11.605201);
+    expect(guidance.update(firstTurn, english: false),
+        'Hier links, danach sofort leicht rechts.');
   });
 
   for (final direction in ['right', 'left']) {
@@ -862,11 +919,10 @@ void main() {
         'In 50 m $germanDirection',
       );
       expect(guidance.startPreview(english: false),
-          'In 50 Metern $germanDirection abbiegen.');
-      expect(guidance.startPreview(english: true),
-          'In 50 meters, turn $direction.');
+          'Gleich $germanDirection abbiegen.');
+      expect(guidance.startPreview(english: true), 'Shortly, turn $direction.');
       expect(guidance.update(routeStart, english: false),
-          'In 50 Metern $germanDirection abbiegen.');
+          'Gleich $germanDirection abbiegen.');
       expect(guidance.display(cyclePathEntry, english: false)?.modifier,
           direction);
       expect(
@@ -1147,6 +1203,58 @@ void main() {
     expect(guidance.finalDestinationReached, isFalse);
     expect(guidance.update(destination, english: false),
         'Du hast das Ziel erreicht.');
+  });
+
+  test('reaches a hooked intermediate stop only near it along the route', () {
+    LatLng north(double meters) => const Distance().offset(start, meters, 0);
+    LatLng east(LatLng point, double meters) =>
+        const Distance().offset(point, meters, 90);
+    // The hook passes 15 m beside the stop 80 m before reaching it, then
+    // leaves on a parallel carriageway 12 m east of the approach.
+    final turnAround = north(140);
+    final stop = east(north(110), 12);
+    final parallel = east(north(20), 12);
+    final destination = east(parallel, 150);
+    final points = [
+      start,
+      north(100),
+      turnAround,
+      east(turnAround, 12),
+      stop,
+      parallel,
+      destination,
+    ];
+    final guidance = VoiceGuidance()
+      ..setRoute(
+        CycleRoute(points, 420, 100, maneuvers: [
+          RouteManeuver(location: stop, type: 'arrive'),
+          RouteManeuver(location: destination, type: 'arrive'),
+        ]),
+        intermediateDestinationNames: const [null],
+      );
+
+    final arrivals = <double>[];
+    var segmentStart = 0.0;
+    for (var i = 0; i < points.length - 1; i++) {
+      final length =
+          const Distance().as(LengthUnit.Meter, points[i], points[i + 1]);
+      for (var offset = 0.0; offset < length; offset += 4) {
+        final station = segmentStart + offset;
+        final position = const Distance().offset(points[i], offset,
+            const Distance().bearing(points[i], points[i + 1]));
+        expect(guidance.isOffRoute(position), isFalse, reason: '$station m');
+        guidance.display(position, english: false);
+        if (guidance.update(position, english: false) ==
+            'Du hast das Zwischenziel 1 erreicht.') arrivals.add(station);
+      }
+      segmentStart += length;
+    }
+
+    // The stop is 182 m along the route; 25 m before it is the earliest.
+    expect(arrivals, hasLength(1));
+    expect(arrivals.single, greaterThanOrEqualTo(182 - 25 - 4));
+    guidance.update(destination, english: false);
+    expect(guidance.finalDestinationReached, isTrue);
   });
 
   test('final arrival takes precedence over an off-route classification', () {

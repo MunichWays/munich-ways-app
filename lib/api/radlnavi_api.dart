@@ -90,9 +90,11 @@ class RadlNaviApi
     }
   }
 
-  Future<CycleRoute> _routeVariant(
-      String requested, List<LatLng> coordinates) async {
-    if (variant == requested) return route(coordinates);
+  Future<CycleRoute> _routeVariant(String requested, List<LatLng> coordinates,
+      RouteStartHeading? startHeading) async {
+    if (variant == requested) {
+      return route(coordinates, startHeading: startHeading);
+    }
     final state = _variantEndpoints[requested]!;
     if (state.api == null) {
       final revision = state.revision;
@@ -110,7 +112,7 @@ class RadlNaviApi
                     variant: requested,
                     client: _client,
                     bigJunctionGuidance: bigJunctionGuidance)
-                .route(coordinates);
+                .route(coordinates, startHeading: startHeading);
           }
           rethrow;
         }
@@ -118,18 +120,20 @@ class RadlNaviApi
         if (identical(state.pending, pending)) state.pending = null;
       }
       if (revision != state.revision)
-        return _routeVariant(requested, coordinates);
+        return _routeVariant(requested, coordinates, startHeading);
     }
-    return state.api!.route(coordinates);
+    return state.api!.route(coordinates, startHeading: startHeading);
   }
 
   @override
-  Future<CycleRoute> routeDirect(List<LatLng> coordinates) =>
-      _routeVariant('direct', coordinates);
+  Future<CycleRoute> routeDirect(List<LatLng> coordinates,
+          {RouteStartHeading? startHeading}) =>
+      _routeVariant('direct', coordinates, startHeading);
 
   @override
-  Future<CycleRoute> routeDiscovery(List<LatLng> coordinates) =>
-      _routeVariant('discovery', coordinates);
+  Future<CycleRoute> routeDiscovery(List<LatLng> coordinates,
+          {RouteStartHeading? startHeading}) =>
+      _routeVariant('discovery', coordinates, startHeading);
 
   static const String RADLNAVI_URL = "api.radlnavi.munichways.de";
 
@@ -150,6 +154,7 @@ class RadlNaviApi
   Future<CycleRoute> route(
     List<LatLng> coordinates, {
     BRouterProfile profile = BRouterProfile.trekking,
+    RouteStartHeading? startHeading,
   }) async {
     String coordinatesString = coordinates
         .map((e) => '${e.longitude.toString()},${e.latitude.toString()}')
@@ -168,6 +173,9 @@ class RadlNaviApi
       'overview': 'full',
       'continue_straight': 'default',
       if (bigJunctionGuidance) 'junction_guidance': 'true',
+      // Start a recalculation in the travel direction (backend 2.5.0, #51).
+      if (startHeading != null && coordinates.length >= 2)
+        'bearings': startHeading.bearingsFor(coordinates.length),
     };
 
     Uri uri =
@@ -253,14 +261,17 @@ class RadlNaviApi
     );
     var spokenManeuvers = maneuvers;
     if (access.walkingStart != null) {
-      final firstWalkingManeuver = maneuvers.indexWhere(
+      // Search from the end: on a round trip the final walking access can
+      // start exactly where an outbound maneuver lies.
+      final firstWalkingManeuver = maneuvers.lastIndexWhere(
         (maneuver) =>
+            maneuver.type != 'arrive' &&
             const Distance().as(
-              LengthUnit.Meter,
-              maneuver.location,
-              access.walkingStart!,
-            ) <=
-            1,
+                  LengthUnit.Meter,
+                  maneuver.location,
+                  access.walkingStart!,
+                ) <=
+                1,
       );
       if (firstWalkingManeuver >= 0) {
         spokenManeuvers = maneuvers.sublist(0, firstWalkingManeuver);

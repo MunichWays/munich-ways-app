@@ -82,6 +82,8 @@ class _MapDestinationOffScreenOverlayState
   @override
   void dispose() {
     widget.controller?.removeListener(_onControllerUpdate);
+    _image?.dispose();
+    _image = null;
     super.dispose();
   }
 
@@ -90,7 +92,15 @@ class _MapDestinationOffScreenOverlayState
     final bytes =
         data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     final decoded = await decodeImageFromList(bytes);
-    if (mounted) setState(() => _image = decoded);
+    // Native image memory is released explicitly: on unmount during decoding
+    // and for the image replaced by a new asset.
+    if (!mounted) {
+      decoded.dispose();
+      return;
+    }
+    final previous = _image;
+    setState(() => _image = decoded);
+    previous?.dispose();
   }
 
   void _onControllerUpdate() {

@@ -23,9 +23,10 @@ void main() {
   for (final english in [false, true]) {
     test('late automatic approach waits for the immediate turn ($english)', () {
       final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
-      expect(guidance.update(_at(61), english: english), isNull);
+      // Below 25 m the approach is skipped; the immediate prompt follows.
+      expect(guidance.update(_at(76), english: english), isNull);
       expect(
-          guidance.announceCurrentManeuver(_at(70), english: english), isNull);
+          guidance.announceCurrentManeuver(_at(77), english: english), isNull);
       expect(guidance.update(_at(80), english: english), isNull);
       expect(guidance.display(_at(80), english: english)?.text,
           'In 20 m ${english ? 'right' : 'rechts'}');
@@ -44,8 +45,8 @@ void main() {
       expect(
           guidance.update(_at(60), english: english),
           english
-              ? 'In 40 meters, turn right, onto Erste Straße.'
-              : 'In 40 Metern rechts abbiegen, in Erste Straße.');
+              ? 'Shortly, turn right, onto Erste Straße.'
+              : 'Gleich rechts abbiegen, in Erste Straße.');
       expect(guidance.update(_at(70), english: english), isNull);
       expect(guidance.update(_at(88), english: english),
           contains(english ? 'here' : 'Hier'));
@@ -55,10 +56,10 @@ void main() {
         () {
       final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
       expect(
-          guidance.announceCurrentManeuver(_at(70),
+          guidance.announceCurrentManeuver(_at(78),
               english: english, repeat: true),
-          english ? 'In 30 meters, turn right.' : 'In 30 Metern rechts.');
-      expect(guidance.update(_at(72), english: english), isNull);
+          english ? 'Shortly, turn right.' : 'Gleich rechts.');
+      expect(guidance.update(_at(80), english: english), isNull);
       expect(guidance.update(_at(88), english: english),
           contains(english ? 'here' : 'Hier'));
     });
@@ -67,7 +68,7 @@ void main() {
       final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
       const speed = 30 / 3.6;
       expect(
-          guidance.update(_at(50),
+          guidance.update(_at(52),
               english: english, speedMetersPerSecond: speed),
           isNull);
       expect(
@@ -86,8 +87,8 @@ void main() {
       expect(
           guidance.update(_at(41), english: english),
           english
-              ? 'In 60 meters, turn right, then immediately turn left.'
-              : 'In 60 Metern rechts, danach sofort links.');
+              ? 'Shortly, turn right, then immediately turn left.'
+              : 'Gleich rechts, danach sofort links.');
       expect(
           guidance.update(_at(90), english: english),
           english
@@ -137,21 +138,58 @@ void main() {
         'Hier im Kreisverkehr die dritte Ausfahrt nehmen, danach sofort rechts.');
   });
 
+  for (final english in [false, true]) {
+    test('roundabout exit is never announced as straight on ($english)', () {
+      // Karolinenplatz: RadlNavi reports the exit node as "exit rotary" with
+      // modifier "straight", the bearing change when leaving the circle.
+      final guidance = VoiceGuidance()
+        ..setRoute(_route([
+          RouteManeuver(
+              location: _at(100),
+              type: 'rotary',
+              modifier: 'right',
+              exit: 3,
+              roadName: 'Brienner Straße'),
+          RouteManeuver(
+              location: _at(229),
+              type: 'exit rotary',
+              modifier: 'straight',
+              exit: 3,
+              roadName: 'Brienner Straße',
+              wayType: RouteWayType.road),
+        ]));
+      expect(
+          guidance.update(_at(90), english: english),
+          english
+              ? 'Take exit 3 at the roundabout here.'
+              : 'Hier im Kreisverkehr die dritte Ausfahrt nehmen.');
+      // Ride through the circle within the progress matching window.
+      expect(guidance.update(_at(160), english: english), isNull);
+      expect(guidance.display(_at(220), english: english)?.text,
+          english ? 'Exit right here' : 'Hier rechts ausfahren');
+      expect(
+          guidance.update(_at(220), english: english),
+          english
+              ? 'Exit right, onto Brienner Straße here.'
+              : 'Hier rechts ausfahren, in Brienner Straße.');
+    });
+  }
+
   test('replaced route recovers after a suppressed late approach', () {
     final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
-    expect(guidance.update(_at(70), english: false), isNull);
+    expect(guidance.update(_at(78), english: false), isNull);
     guidance.setRoute(_route([_turn(200, 'left', name: 'Neue Straße')]));
-    expect(guidance.resumeAt(_at(70)), isTrue);
-    expect(guidance.announceCurrentManeuver(_at(70), english: false),
-        'In 130 Metern links abbiegen, in Neue Straße.');
-    expect(guidance.update(_at(70), english: false), isNull);
+    expect(guidance.resumeAt(_at(78)), isTrue);
+    expect(guidance.announceCurrentManeuver(_at(78), english: false),
+        'In 100 Metern links abbiegen, in Neue Straße.');
+    expect(guidance.update(_at(78), english: false), isNull);
   });
 
   for (final speed in [0.0, -1.0, double.nan, double.infinity]) {
     test('unusable speed retains distance based guidance ($speed)', () {
       final guidance = VoiceGuidance()..setRoute(_route([_turn(100, 'right')]));
       expect(
-          guidance.update(_at(70), english: false, speedMetersPerSecond: speed),
+          guidance.update(_at(78), english: false, speedMetersPerSecond: speed),
           isNull);
       expect(
           guidance.update(_at(90), english: false, speedMetersPerSecond: speed),

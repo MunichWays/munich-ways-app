@@ -23,7 +23,13 @@ class AppThemeController extends ChangeNotifier with WidgetsBindingObserver {
   bool _energySavingEnabled = false;
 
   AppThemePreference get preference => _preference;
-  bool get isDark =>
+
+  /// Appearance frozen while navigation runs, see [holdAutomaticChanges].
+  bool? _heldIsDark;
+
+  bool get isDark => _heldIsDark ?? _currentIsDark;
+
+  bool get _currentIsDark =>
       _energySavingEnabled ||
       switch (_preference) {
         AppThemePreference.light => false,
@@ -36,6 +42,23 @@ class AppThemeController extends ChangeNotifier with WidgetsBindingObserver {
                   !_isDaylightAt(_now(), _latitude!, _longitude!)),
       };
   ThemeMode get themeMode => isDark ? ThemeMode.dark : ThemeMode.light;
+
+  /// While navigating, automatic changes (sunset, system theme, energy saving)
+  /// would recreate the native map mid-ride. They are applied when navigation
+  /// ends. An explicit choice in Settings still applies immediately.
+  void holdAutomaticChanges(bool hold) {
+    if (hold) {
+      _heldIsDark ??= _currentIsDark;
+      return;
+    }
+    final held = _heldIsDark;
+    if (held == null) return;
+    _heldIsDark = null;
+    if (_preference == AppThemePreference.automatic) {
+      _lastAutomaticIsDark = _currentIsDark;
+    }
+    if (held != _currentIsDark) notifyListeners();
+  }
 
   void startAutomaticUpdates() {
     _lastAutomaticIsDark = isDark;
@@ -64,6 +87,7 @@ class AppThemeController extends ChangeNotifier with WidgetsBindingObserver {
   void setPreference(AppThemePreference value) {
     if (_preference == value) return;
     _preference = value;
+    if (_heldIsDark != null) _heldIsDark = _currentIsDark;
     _lastAutomaticIsDark =
         value == AppThemePreference.automatic ? isDark : null;
     notifyListeners();

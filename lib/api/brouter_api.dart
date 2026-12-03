@@ -29,6 +29,8 @@ class BRouterApi implements RoutingProvider {
   Future<CycleRoute> route(
     List<LatLng> coordinates, {
     BRouterProfile profile = BRouterProfile.trekking,
+    // BRouter has no start direction; a recalculation starts as before.
+    RouteStartHeading? startHeading,
   }) async {
     if (coordinates.length < 2) {
       throw ApiException('BRouter requires at least two coordinates.');
