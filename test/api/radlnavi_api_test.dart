@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -325,5 +326,49 @@ void main() {
     LatLng from = LatLng(48.142439149231784, 11.578090968904041);
     LatLng to = LatLng(48.14585899848997, 11.588108539581299);
     expect(() => api.route([from, to]), throwsA(TypeMatcher<ApiException>()));
+  });
+
+  group('warmup (munichways-radlnavi #55)', () {
+    test('asks the API base for the route type, without coordinates', () async {
+      final requests = <Request>[];
+      final api = RadlNaviApi(
+          baseUrl: 'https://example.test/radlnavi/',
+          client: MockClient((request) async {
+            requests.add(request);
+            return Response('{"variant":"discovery"}', 202);
+          }));
+      await api.warmUp('discovery');
+      expect(requests, hasLength(1));
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.toString(),
+          'https://example.test/radlnavi/warmup?variant=discovery');
+      expect(requests.single.body, isEmpty);
+    });
+
+    test('an older backend (404) or a network error is ignored', () async {
+      for (final client in [
+        MockClient((_) async => Response('Not Found', 404)),
+        MockClient((_) async => throw ClientException('offline')),
+      ]) {
+        await expectLater(
+            RadlNaviApi(client: client).warmUp('standard'), completes);
+      }
+    });
+
+    testWidgets('waits for a slow warm-up, then gives up', (tester) async {
+      // From backend 2.9.0 the answer comes after the warm-up, 10-30 s for a
+      // cold service; an early cancel can stall it on the server.
+      expect(RadlNaviApi.warmUpTimeout,
+          greaterThanOrEqualTo(const Duration(seconds: 60)));
+      var done = false;
+      unawaited(
+          RadlNaviApi(client: MockClient((_) => Completer<Response>().future))
+              .warmUp('standard')
+              .then((_) => done = true));
+      await tester.pump(RadlNaviApi.warmUpTimeout - const Duration(seconds: 1));
+      expect(done, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(done, isTrue);
+    });
   });
 }
