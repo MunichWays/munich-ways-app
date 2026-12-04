@@ -22,6 +22,7 @@ import 'package:munich_ways/routing/route_error_message.dart';
 import 'package:munich_ways/routing/routing_preferences.dart';
 import 'package:munich_ways/routing/routing_provider.dart';
 import 'package:munich_ways/routing/routing_service.dart';
+import 'package:munich_ways/routing/routing_warmup.dart';
 import 'package:munich_ways/screenshots/store_screenshot_config.dart';
 import 'package:munich_ways/ui/map/map_route_state.dart';
 import 'package:munich_ways/ui/map/navigation_screen_awake.dart';
@@ -156,6 +157,7 @@ class MapScreenViewModel extends ChangeNotifier {
     _routeRecommendation = null;
     _clearTemporaryShortestRoute();
     notifyListeners();
+    _warmUpChangedRouteType();
     _settingsStore.saveRoutingMode(value).catchError(
       (Object e, StackTrace st) {
         log.e('Failed to save routing mode', error: e, stackTrace: st);
@@ -174,6 +176,7 @@ class MapScreenViewModel extends ChangeNotifier {
     _routeRecommendation = null;
     _clearTemporaryShortestRoute();
     notifyListeners();
+    _warmUpChangedRouteType();
     _settingsStore.saveBRouterProfile(value).catchError(
       (Object e, StackTrace st) {
         log.e('Failed to save BRouter profile', error: e, stackTrace: st);
@@ -452,6 +455,7 @@ class MapScreenViewModel extends ChangeNotifier {
 
   MunichwaysApi _munichwaysApi = MunichwaysApi();
   late final RoutingService _routingService;
+  late final RoutingWarmup _routingWarmup;
   bool _disposed = false;
   late final NavigationScreenAwake _screenAwake;
   late final SettingsStore _settingsStore;
@@ -497,6 +501,7 @@ class MapScreenViewModel extends ChangeNotifier {
           bRouter: BRouterApi(),
           radlNaviCoverage: OberbayernCoverage(),
         );
+    _routingWarmup = RoutingWarmup(_routingService.warmUp);
     _detailDestinationsStore = detailDestinationsStore ?? recentSearchesRepo;
     _settingsStore = store ?? settingsStore;
     _snapshotStore = snapshotStore ?? savedRoutesStore;
@@ -523,7 +528,35 @@ class MapScreenViewModel extends ChangeNotifier {
     }).catchError((Object e, StackTrace st) {
       log.e('Failed to load settings', error: e, stackTrace: st);
     });
+    // After the local settings, which decide the route type; nothing waits
+    // for the answer.
+    unawaited(_settingsLoaded.then((_) {
+      if (!_disposed) _routingWarmup.start(routingWarmupVariant);
+    }));
   }
+
+  /// RadlNavi variant the next route will most likely use; null while every
+  /// route goes to BRouter. Follows [RoutingService.route].
+  @visibleForTesting
+  String? get routingWarmupVariant {
+    final variant = selectedRouteVariant;
+    if (variant != RouteVariant.standard) return variant.name;
+    if (_routingMode == RoutingMode.bRouterEverywhere) {
+      return _bRouterProfile == BRouterProfile.shortest
+          ? RouteVariant.direct.name
+          : null;
+    }
+    return variant.name;
+  }
+
+  void _warmUpChangedRouteType() =>
+      _routingWarmup.variantChanged(routingWarmupVariant);
+
+  /// The app left the foreground (screen off or another app).
+  void appBackgrounded() => _routingWarmup.background();
+
+  /// The app is visible again.
+  void appResumed() => _routingWarmup.resumed(routingWarmupVariant);
 
   void _displayErrorMsg(String msg) {
     _errorMsgsController.add(msg);
@@ -1030,7 +1063,11 @@ class MapScreenViewModel extends ChangeNotifier {
     if (destination == null || _variantCoordinates == null) {
       _routeVariantOverride = variant;
       notifyListeners();
-      if (destination == null) return false;
+      if (destination == null) {
+        // The route follows once the destination is chosen.
+        _warmUpChangedRouteType();
+        return false;
+      }
       return _requestRoute();
     }
     final revision = _routePlanRevision;
@@ -1158,6 +1195,7 @@ class MapScreenViewModel extends ChangeNotifier {
     _routeRecommendation =
         enabled ? RouteRecommendation.shortest : RouteRecommendation.standard;
     notifyListeners();
+    _warmUpChangedRouteType();
     Future.wait([
       _settingsStore.saveRoutingMode(routingMode),
       _settingsStore.saveBRouterProfile(profile),
@@ -1209,6 +1247,7 @@ class MapScreenViewModel extends ChangeNotifier {
     _routingMode = routingMode;
     _bRouterProfile = profile;
     notifyListeners();
+    _warmUpChangedRouteType();
     Future.wait([
       _settingsStore.saveRouteRecommendation(recommendation),
       _settingsStore.saveRoutingMode(routingMode),

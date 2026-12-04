@@ -60,6 +60,13 @@ abstract interface class RoutingProvider {
   });
 }
 
+/// Wakes sleeping routing services before the first route (RadlNavi backend
+/// 2.7.0, munichways-radlnavi #55). Sends no coordinates.
+abstract interface class RoutingWarmupProvider {
+  /// Completes without error, also when the server lacks the endpoint.
+  Future<void> warmUp(String variant);
+}
+
 /// Relaxed exploration keeps the standard route/navigation response contract.
 abstract interface class DiscoveryRoutingProvider {
   Future<CycleRoute> routeDiscovery(List<LatLng> coordinates,

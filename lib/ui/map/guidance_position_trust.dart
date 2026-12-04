@@ -65,6 +65,25 @@ class GuidancePositionTrust {
   /// Consecutive consistent fixes before a position counts as consistent.
   static const int consistentFixesRequired = 3;
 
+  /// An accuracy of at least [suspectAccuracyMeters] and more than
+  /// [accuracyRiseMeters] worse than [referenceAccuracyMeters].
+  static bool accuracyClearlyWorse(
+          double horizontalAccuracyMeters, double referenceAccuracyMeters) =>
+      horizontalAccuracyMeters >= suspectAccuracyMeters &&
+      horizontalAccuracyMeters > referenceAccuracyMeters + accuracyRiseMeters;
+
+  /// A fix farther from the previous one than the measured speed explains
+  /// within [seconds], by more than [jumpToleranceMeters] or double.
+  static bool jumpedBeyondSpeed({
+    required double movedMeters,
+    required double speedMetersPerSecond,
+    required double seconds,
+  }) {
+    if (seconds <= 0) return false;
+    final expected = speedMetersPerSecond * seconds;
+    return movedMeters > expected + max(jumpToleranceMeters, expected);
+  }
+
   bool _active = false;
   bool _speedSeen = false;
   double? _typicalSpeed;
@@ -188,12 +207,12 @@ class GuidancePositionTrust {
     // speed and no accuracy clearly worse than usual on this ride.
     final usualAccuracy = _usualAccuracy;
     final accuracyWorse = usualAccuracy != null &&
-        horizontalAccuracyMeters >= suspectAccuracyMeters &&
-        horizontalAccuracyMeters > usualAccuracy + accuracyRiseMeters;
-    final expected = speed * seconds;
+        accuracyClearlyWorse(horizontalAccuracyMeters, usualAccuracy);
     final jumped = movedMeters != null &&
-        seconds > 0 &&
-        movedMeters > expected + max(jumpToleranceMeters, expected);
+        jumpedBeyondSpeed(
+            movedMeters: movedMeters,
+            speedMetersPerSecond: speed,
+            seconds: seconds);
     final consistent = !accuracyWorse &&
         !jumped &&
         horizontalAccuracyMeters.isFinite &&

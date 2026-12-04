@@ -2,6 +2,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:munich_ways/api/recent_searches_store.dart';
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState, TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:munich_ways/api/munichways/munichways_api.dart';
@@ -314,6 +315,87 @@ void main() {
         silent(startedAt: now.subtract(const Duration(seconds: 21))), isTrue);
   });
 
+  test('the Android location service starts only while the app is visible', () {
+    for (final lifecycle in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      expect(
+          canStartLocationForegroundService(
+              platform: TargetPlatform.android, lifecycle: lifecycle),
+          isFalse,
+          reason: lifecycle.name);
+      expect(
+          canStartLocationForegroundService(
+              platform: TargetPlatform.iOS, lifecycle: lifecycle),
+          isTrue,
+          reason: 'iOS ${lifecycle.name}');
+    }
+    expect(
+        canStartLocationForegroundService(
+            platform: TargetPlatform.android,
+            lifecycle: AppLifecycleState.resumed),
+        isTrue);
+  });
+
+  group('navigation location stream (#316, field test 03.12.2026)', () {
+    LocationStreamAction action({
+      bool hasStream = true,
+      bool streamUsesService = true,
+      bool streamUsesEnergySaving = false,
+      bool serviceWanted = true,
+      bool energySaving = false,
+      bool restart = false,
+      bool visible = true,
+    }) =>
+        locationStreamAction(
+          hasStream: hasStream,
+          streamUsesService: streamUsesService,
+          streamUsesEnergySaving: streamUsesEnergySaving,
+          serviceWanted: serviceWanted,
+          energySaving: energySaving,
+          restart: restart,
+          serviceStartAllowed: visible,
+        );
+
+    test('a restart decided on a short screen-on waits for the next one', () {
+      // 16:06:44 screen on, silent stream: restart decided; 16:06:47 it ran
+      // with the screen off again and broke the service until the app was
+      // killed.
+      expect(action(restart: true, visible: false),
+          LocationStreamAction.deferUntilVisible);
+      expect(action(restart: true), LocationStreamAction.startWithService);
+    });
+
+    test('energy saving with the screen off keeps the running service', () {
+      expect(action(energySaving: true, visible: false),
+          LocationStreamAction.deferUntilVisible);
+      expect(action(energySaving: true), LocationStreamAction.startWithService);
+    });
+
+    test('without a stream, the screen off starts it without the service', () {
+      expect(action(hasStream: false, visible: false),
+          LocationStreamAction.startWithoutService);
+      // Back in the app, that stream is replaced by one with the service.
+      expect(action(streamUsesService: false),
+          LocationStreamAction.startWithService);
+      expect(action(streamUsesService: false, visible: false),
+          LocationStreamAction.deferUntilVisible);
+    });
+
+    test('a fitting stream stays and ending navigation needs no service', () {
+      expect(action(), LocationStreamAction.keep);
+      expect(action(visible: false), LocationStreamAction.keep);
+      expect(action(serviceWanted: false, visible: false),
+          LocationStreamAction.startWithoutService);
+      expect(
+          action(
+              streamUsesService: false, serviceWanted: false, visible: false),
+          LocationStreamAction.keep);
+    });
+  });
+
   test('provides the energy saving announcement in both languages', () {
     expect(
       energySavingAnnouncement(false),
@@ -574,6 +656,37 @@ void main() {
     expect(store.routingPreferenceWrites, 0);
   });
 
+  test('warms RadlNavi at start and for a new route type (radlnavi #55)',
+      () async {
+    final radlNavi = _WarmupRoutingProvider();
+    final model = MapScreenViewModel(
+      store: _MemorySettingsStore(SettingsData.defaults
+          .copyWith(routeRecommendation: RouteRecommendation.discovery)),
+      routingService: RoutingService(
+        radlNavi: radlNavi,
+        bRouter: _RecordingRoutingProvider(),
+        radlNaviCoverage: _AlwaysCovered(),
+      ),
+    );
+    expect(radlNavi.warmups, isEmpty, reason: 'settings not loaded yet');
+    await Future<void>.delayed(Duration.zero);
+    expect(radlNavi.warmups, ['discovery']);
+
+    model.setRouteRecommendation(RouteRecommendation.discovery);
+    model.setRouteRecommendation(RouteRecommendation.standard);
+    expect(radlNavi.warmups, ['discovery', 'standard']);
+    // Routes that all go to BRouter need no RadlNavi; shortest uses Direct.
+    model.setRouteRecommendation(RouteRecommendation.roadBike);
+    expect(model.routingWarmupVariant, isNull);
+    model.setRouteRecommendation(RouteRecommendation.shortest);
+    expect(radlNavi.warmups, ['discovery', 'standard', 'direct']);
+    // A short time in the background is no reason.
+    model
+      ..appBackgrounded()
+      ..appResumed();
+    expect(radlNavi.warmups, hasLength(3));
+  });
+
   test('ending a route clears its temporary shortest choice', () async {
     final model = MapScreenViewModel(store: _MemorySettingsStore());
 
@@ -700,6 +813,14 @@ class _RecordingRoutingProvider implements RoutingProvider {
     profiles.add(profile);
     return CycleRoute(coordinates, 1000, 300);
   }
+}
+
+class _WarmupRoutingProvider extends _RecordingRoutingProvider
+    implements RoutingWarmupProvider {
+  final List<String> warmups = [];
+
+  @override
+  Future<void> warmUp(String variant) async => warmups.add(variant);
 }
 
 final _localRatings = {

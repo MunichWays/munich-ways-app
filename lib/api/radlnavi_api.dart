@@ -20,7 +20,8 @@ class RadlNaviApi
         RoutingProvider,
         RouteComfortProvider,
         DirectRoutingProvider,
-        DiscoveryRoutingProvider {
+        DiscoveryRoutingProvider,
+        RoutingWarmupProvider {
   Client? _client;
   final String baseUrl;
   final String variant;
@@ -146,6 +147,28 @@ class RadlNaviApi
       _client = Client();
     } else {
       _client = client;
+    }
+  }
+
+  /// Generous on purpose: from backend 2.9.0 the server answers only once it
+  /// is warm, 10-30 s for a cold service, and keeps the request open because
+  /// Cloud Run throttles an instance without one. Nothing waits for it.
+  static const warmUpTimeout = Duration(seconds: 60);
+
+  /// `GET /warmup?variant=…` (backend 2.7.0, munichways-radlnavi #55): the
+  /// server routes fixed short routes itself, so no coordinates leave the
+  /// phone. Older backends answer 404; every answer and error is ignored,
+  /// and nothing is retried.
+  @override
+  Future<void> warmUp(String variant) async {
+    try {
+      final response = await _client!
+          .get(_endpoint(baseUrl, 'warmup', {'variant': variant}), headers: {
+        'User-Agent': 'com.munichways.app/flutter'
+      }).timeout(warmUpTimeout);
+      log.i('RadlNavi warmup $variant: HTTP ${response.statusCode}');
+    } catch (error) {
+      log.i('RadlNavi warmup $variant failed: ${error.runtimeType}');
     }
   }
 

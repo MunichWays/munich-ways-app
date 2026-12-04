@@ -347,11 +347,6 @@ class VoiceGuidance {
   /// recalculation started elsewhere (under a bridge) yields a wrong route.
   bool get positionConsistent => _trust.positionConsistent;
 
-  /// Recent fixes are beside the route, frozen or lagging, or inconsistent:
-  /// prompts may come late. Only during app navigation (observed fixes).
-  bool get positionPoor =>
-      _trust.active && (_trust.degraded || !_trust.positionConsistent);
-
   /// The rider follows the route against its direction.
   bool get wrongDirection => _wrongDirection;
 

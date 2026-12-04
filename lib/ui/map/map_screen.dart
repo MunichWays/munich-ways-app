@@ -215,6 +215,58 @@ bool isLocationStreamSilent({
   return last == null || now.difference(last) >= silence;
 }
 
+/// Android only lets the app start its location foreground service while the
+/// app is visible. Field test 03.12.2026 (#316): a restart decided on a short
+/// screen-on ran once the screen was off again; geolocator_android then kept
+/// the service marked as running although it never started, and with the
+/// screen off every later navigation got no fixes until the app was killed.
+@visibleForTesting
+bool canStartLocationForegroundService({
+  required TargetPlatform platform,
+  required AppLifecycleState? lifecycle,
+}) =>
+    platform != TargetPlatform.android ||
+    lifecycle == null ||
+    lifecycle == AppLifecycleState.resumed;
+
+enum LocationStreamAction {
+  /// The running stream fits.
+  keep,
+
+  /// A restart would start the foreground service from the background: the
+  /// running stream stays until the next return to the app.
+  deferUntilVisible,
+
+  /// Start without the background service: no navigation, or no stream is
+  /// left and the service may not start now.
+  startWithoutService,
+  startWithService,
+}
+
+/// What [_MapScreenState._updateLocationStream] does with the location stream.
+@visibleForTesting
+LocationStreamAction locationStreamAction({
+  required bool hasStream,
+  required bool streamUsesService,
+  required bool streamUsesEnergySaving,
+  required bool serviceWanted,
+  required bool energySaving,
+  required bool restart,
+  required bool serviceStartAllowed,
+}) {
+  if (hasStream &&
+      !restart &&
+      streamUsesService == serviceWanted &&
+      streamUsesEnergySaving == energySaving) {
+    return LocationStreamAction.keep;
+  }
+  if (!serviceWanted) return LocationStreamAction.startWithoutService;
+  if (serviceStartAllowed) return LocationStreamAction.startWithService;
+  return hasStream
+      ? LocationStreamAction.deferUntilVisible
+      : LocationStreamAction.startWithoutService;
+}
+
 @visibleForTesting
 String offRouteSpokenMessage({
   required bool english,
@@ -782,6 +834,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     // Screen-off rides: relates late prompts to the app state in the log.
     log.i('App lifecycle: ${state.name}');
     if (state != AppLifecycleState.resumed) _appReviewPrompt.cancel();
+    // Inactive alone (notification shade, dialogs) is no time away.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _observedMapModel?.appBackgrounded();
+    } else if (state == AppLifecycleState.resumed) {
+      _observedMapModel?.appResumed();
+    }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -2102,28 +2161,42 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final energySaving =
         context.read<EnergySavingController?>()?.effectiveEnabled ?? false;
     _updateLocationWatchdog(model);
-    if (!restart &&
-        _locationSubscription != null &&
-        _locationStreamUsesBackgroundNavigation ==
-            shouldKeepNavigationAliveInBackground &&
-        _locationStreamUsesEnergySaving == energySaving) {
+    final action = locationStreamAction(
+      hasStream: _locationSubscription != null,
+      streamUsesService: _locationStreamUsesBackgroundNavigation,
+      streamUsesEnergySaving: _locationStreamUsesEnergySaving,
+      serviceWanted: shouldKeepNavigationAliveInBackground,
+      energySaving: energySaving,
+      restart: restart,
+      serviceStartAllowed: _locationForegroundServiceAllowed,
+    );
+    if (action == LocationStreamAction.keep) return;
+    if (action == LocationStreamAction.deferUntilVisible) {
+      // The return to the app rebuilds it (_refreshLocationOnResume).
+      log.i('Location stream restart deferred until the app is visible');
       return;
     }
+    var useService = action == LocationStreamAction.startWithService;
     final previousSubscription = _locationSubscription;
     if (previousSubscription != null) {
       _locationSubscription = null;
       await previousSubscription.cancel();
       if (!mounted || generation != _locationStreamGeneration) return;
+      // The screen may have gone off while the old stream was cancelled.
+      useService = useService && _locationForegroundServiceAllowed;
     }
-    _locationStreamUsesBackgroundNavigation =
-        shouldKeepNavigationAliveInBackground;
+    if (shouldKeepNavigationAliveInBackground && !useService) {
+      log.i('Location stream without background service until the app is '
+          'visible');
+    }
+    _locationStreamUsesBackgroundNavigation = useService;
     _locationStreamUsesEnergySaving = energySaving;
     _lastAcceptedLocationUpdate = null;
     _locationStreamStartedAt = DateTime.now();
 
     _locationSubscription = Geolocator.getPositionStream(
       locationSettings: _locationSettings(
-        keepNavigationAliveInBackground: shouldKeepNavigationAliveInBackground,
+        keepNavigationAliveInBackground: useService,
         energySaving: energySaving,
       ),
     ).listen(
@@ -2190,6 +2263,11 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     log.i('Location stream silent during navigation; restarting');
     unawaited(_updateLocationStream(model, restart: true));
   }
+
+  static bool get _locationForegroundServiceAllowed =>
+      canStartLocationForegroundService(
+          platform: defaultTargetPlatform,
+          lifecycle: WidgetsBinding.instance.lifecycleState);
 
   bool _locationStreamSilent(Duration silence) => isLocationStreamSilent(
       lastFix: _lastAcceptedLocationUpdate,
@@ -2606,18 +2684,30 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       if (trustNote != null) {
         log.i('Position trust: $trustNote, ${_screenStateDiagnostics()}');
       }
-      if (_gpsQualityWarning.update(
-            now: position.timestamp,
-            poor: _voiceGuidance.positionPoor,
-            riding: !_voiceGuidance.riderStationary && !_gpsStationary,
-            offRoute: _offRouteEpisodeActive ||
-                _voiceGuidance.finalDestinationReached,
-          ) &&
-          model.voiceGuidanceEnabled) {
+      // The signal alone decides, never the distance from the route (#316).
+      final warn = _gpsQualityWarning.update(
+        now: position.timestamp,
+        horizontalAccuracyMeters: position.accuracy,
+        speedMetersPerSecond: position.speed,
+        movedMeters: previousFix == null
+            ? null
+            : const latlong2.Distance(roundResult: false)
+                .distance(previousFix.position, rawPosition),
+        screenOn: _screenOn,
+        riding: !_voiceGuidance.riderStationary && !_gpsStationary,
+        offRoute:
+            _offRouteEpisodeActive || _voiceGuidance.finalDestinationReached,
+      );
+      final signalNote = _gpsQualityWarning.note;
+      if (signalNote != null) {
+        log.i('$signalNote, ${_screenStateDiagnostics()}');
+      }
+      if (warn && model.voiceGuidanceEnabled) {
         final english = context.l10n.isEnglish;
-        log.i('GPS quality warning: position poor for '
+        log.i('GPS quality warning: signal poor for '
             '${_gpsQualityWarning.poorFor.inSeconds} s, '
-            'accuracy ${position.accuracy.toStringAsFixed(0)} m, '
+            '${_gpsQualityWarning.poorReason}, '
+            'reference ${_gpsQualityWarning.referenceAccuracyMeters.toStringAsFixed(0)} m, '
             '${_screenStateDiagnostics()}');
         unawaited(_speak(GpsQualityWarning.message(english: english),
             english: english, kind: NavigationSpeechKind.status));
@@ -2845,11 +2935,13 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _activeGuidanceStallReason = null;
   }
 
-  /// Whether the app is in front (screen on) for coordinate-free logs.
+  /// Whether the app is in front, which during navigation means screen on.
+  static bool get _screenOn =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  /// Screen state for coordinate-free logs.
   static String _screenStateDiagnostics() =>
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed
-          ? 'screen on'
-          : 'screen off/background';
+      _screenOn ? 'screen on' : 'screen off/background';
 
   bool _announceCurrentGuidance(
     MapScreenViewModel model,

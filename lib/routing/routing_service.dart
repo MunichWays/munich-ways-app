@@ -46,6 +46,16 @@ class RoutingService {
   bool get supportsVariants => radlNavi is DirectRoutingProvider;
   bool get supportsDiscovery => radlNavi is DiscoveryRoutingProvider;
 
+  /// Wakes RadlNavi for [variant] without waiting; never throws.
+  void warmUp(String variant) {
+    final provider = radlNavi;
+    if (provider is! RoutingWarmupProvider) return;
+    final warmup = provider as RoutingWarmupProvider;
+    unawaited(warmup.warmUp(variant).catchError((Object error) {
+      log.i('RadlNavi warmup $variant failed: ${error.runtimeType}');
+    }));
+  }
+
   bool canAnalyzeComfort(CycleRoute route) =>
       route.analysisContext != null && radlNavi is RouteComfortProvider;
 

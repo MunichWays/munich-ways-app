@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (diagnosticLogging) _logFlutterErrors();
   await _startupStep('Enabling edge-to-edge',
       () => SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   // Decide before settings/camera writes can make a fresh install look like an
@@ -52,6 +53,18 @@ Future<void> main() async {
     energySavingController: energySavingController,
   ));
   localeController.load();
+}
+
+/// A platform stream that refuses to start, such as the location stream whose
+/// foreground service Android refused (#316), reports only here and not to
+/// the stream's listener. Diagnostic builds keep it in the log file.
+void _logFlutterErrors() {
+  final presentError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    log.w('Flutter error ${details.context?.toDescription() ?? ''}: ',
+        error: details.exception, stackTrace: details.stack);
+    presentError?.call(details);
+  };
 }
 
 Future<void> _startupStep(String name, Future<void> Function() step) async {
