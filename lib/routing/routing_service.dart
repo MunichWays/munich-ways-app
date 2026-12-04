@@ -19,7 +19,11 @@ class RoutingService {
     this.urgentRequestTimeout = const Duration(seconds: 20),
     this.urgentDirectRequestTimeout = const Duration(seconds: 20),
     this.urgentBRouterRequestTimeout = const Duration(seconds: 20),
+    this.longRouteRequestTimeout = const Duration(seconds: 60),
   });
+
+  /// Straight-line length from which a route counts as long.
+  static const double longRouteMeters = 100000;
 
   final RoutingProvider radlNavi;
   final RoutingProvider bRouter;
@@ -42,6 +46,11 @@ class RoutingService {
   final Duration urgentRequestTimeout;
   final Duration urgentDirectRequestTimeout;
   final Duration urgentBRouterRequestTimeout;
+
+  /// RadlNavi budget for a long route that is not urgent. Across Bavaria
+  /// (munichways-radlnavi #55) a first route of up to ~400 km may take ~40 s
+  /// on a cold service; shorter routes keep the field-tested budgets.
+  final Duration longRouteRequestTimeout;
 
   bool get supportsVariants => radlNavi is DirectRoutingProvider;
   bool get supportsDiscovery => radlNavi is DiscoveryRoutingProvider;
@@ -80,9 +89,17 @@ class RoutingService {
     bool urgent = false,
     RouteStartHeading? startHeading,
   }) async {
-    final standardTimeout = urgent ? urgentRequestTimeout : requestTimeout;
-    final directTimeout =
-        urgent ? urgentDirectRequestTimeout : directRequestTimeout;
+    final long = !urgent && isLongRoute(coordinates);
+    final standardTimeout = urgent
+        ? urgentRequestTimeout
+        : long
+            ? _longer(requestTimeout, longRouteRequestTimeout)
+            : requestTimeout;
+    final directTimeout = urgent
+        ? urgentDirectRequestTimeout
+        : long
+            ? _longer(directRequestTimeout, longRouteRequestTimeout)
+            : directRequestTimeout;
     final bRouterTimeout =
         urgent ? urgentBRouterRequestTimeout : bRouterRequestTimeout;
     Future<CycleRoute> withBRouter(BRouterProfile profile) =>
@@ -141,6 +158,20 @@ class RoutingService {
       return withBRouter(fallbackProfile);
     }
   }
+
+  /// Whether the straight-line length through all points exceeds
+  /// [longRouteMeters].
+  static bool isLongRoute(List<LatLng> coordinates) {
+    const distance = Distance();
+    var meters = 0.0;
+    for (var i = 1; i < coordinates.length; i++) {
+      meters += distance(coordinates[i - 1], coordinates[i]);
+      if (meters > longRouteMeters) return true;
+    }
+    return false;
+  }
+
+  static Duration _longer(Duration a, Duration b) => a > b ? a : b;
 
   Future<bool> _allCoordinatesCovered(List<LatLng> coordinates) async {
     for (final coordinate in coordinates) {

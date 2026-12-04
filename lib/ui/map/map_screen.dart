@@ -29,6 +29,7 @@ import 'package:munich_ways/model/map_background.dart';
 import 'package:munich_ways/model/poi_details.dart';
 import 'package:munich_ways/model/example_places.dart';
 import 'package:munich_ways/routing/oberbayern_coverage.dart';
+import 'package:munich_ways/routing/radlnavi_region.dart';
 import 'package:munich_ways/routing/routing_provider.dart';
 import 'package:munich_ways/reviews/app_review_prompt_controller.dart';
 import 'package:munich_ways/reviews/app_review_service.dart';
@@ -487,6 +488,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   Completer<Map<String, dynamic>> _firstDrinkingWaterData = Completer();
   final PoiGeoJsonRepository _poiGeoJsonRepository = PoiGeoJsonRepository();
   StreamSubscription<Map<String, dynamic>>? _drinkingWaterSubscription;
+  StreamSubscription<Map<String, dynamic>>? _routingRegionSubscription;
   bool _publicToiletsGeoJsonReady = false;
   bool _publicToiletsLoadStarted = false;
   bool _publicToiletsSyncRunning = false;
@@ -869,6 +871,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     _appReviewPrompt.dispose();
     _locationSubscription?.cancel();
     _drinkingWaterSubscription?.cancel();
+    _routingRegionSubscription?.cancel();
     _publicToiletsSubscription?.cancel();
     _repairStationsSubscription?.cancel();
     _movementHeadingFreshnessTimer?.cancel();
@@ -4554,16 +4557,36 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   void _startRoutingCoverageLoad() {
     if (_routingCoverageLoadStarted) return;
     _routingCoverageLoadStarted = true;
-    _nearbyPoiCoverage.featureCollection.then((geoJson) {
-      if (!mounted) return;
+    // region.json from RadlNavi (Upper Bavaria today, Bavaria after #55).
+    final region = RadlNaviRegion.shared;
+    _routingRegionSubscription = region.updates.listen(_showRoutingRegion);
+    region.featureCollection.then((geoJson) {
+      if (!mounted || _routingCoverageGeoJson != null) return;
       _routingCoverageGeoJson = geoJson;
       _scheduleRoutingCoverageSync();
     }).catchError((Object error, StackTrace stackTrace) {
       log.w(
-        'Loading Oberbayern routing boundary failed',
+        'Loading RadlNavi routing boundary failed',
         error: error,
         stackTrace: stackTrace,
       );
+    });
+  }
+
+  /// A newer RadlNavi region replaces the drawn boundary.
+  void _showRoutingRegion(Map<String, dynamic> geoJson) {
+    if (!mounted) return;
+    _routingCoverageGeoJson = geoJson;
+    final controller = _mapController;
+    if (!_routingCoverageGeoJsonReady || controller == null) {
+      _scheduleRoutingCoverageSync();
+      return;
+    }
+    controller
+        .setGeoJsonSource(_kRoutingCoverageSourceId, geoJson)
+        .catchError((Object error, StackTrace stackTrace) {
+      log.w('Updating RadlNavi routing boundary failed',
+          error: error, stackTrace: stackTrace);
     });
   }
 
@@ -4623,7 +4646,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _routingCoverageGeoJsonReady = true;
     } catch (error, stackTrace) {
       log.w(
-        'Adding Oberbayern routing boundary failed',
+        'Adding RadlNavi routing boundary failed',
         error: error,
         stackTrace: stackTrace,
       );
