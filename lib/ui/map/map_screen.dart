@@ -37,6 +37,7 @@ import 'package:munich_ways/ui/map/map_attribution.dart';
 import 'package:munich_ways/ui/map/vector_basemap_constants.dart';
 import 'package:munich_ways/ui/map/dark_map_style.dart';
 import 'package:munich_ways/ui/map/aerial_map_style.dart';
+import 'package:munich_ways/ui/map/cycling_rating_map_style.dart';
 import 'package:munich_ways/ui/map/map_overlay/bikenet_selection_sheet.dart';
 import 'package:munich_ways/ui/map/map_overlay_line_style.dart';
 import 'package:munich_ways/screenshots/store_screenshot_config.dart';
@@ -618,8 +619,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   late bool _mountMapView;
   String? _mapStyleString;
   bool? _darkMapStyle;
-  MapBackground _mapBackground = MapBackground.standard;
-  MapBackground _renderedMapBackground = MapBackground.standard;
+  MapBackground _mapBackground = MapBackground.cyclingRating;
+  MapBackground _renderedMapBackground = MapBackground.cyclingRating;
   MapScreenViewModel? _observedMapModel;
   AppThemeController? _themeController;
   Future<void>? _mapStyleFuture;
@@ -789,9 +790,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       style = kOpenFreeMapLibertyStyleAsset;
     }
     if (style != kOpenFreeMapLibertyStyleAsset) {
+      final bundled = style;
       style = dark ? createDarkMapStyle(style) : createCyclingMapStyle(style);
-      if (background == MapBackground.aerial)
-        style = createAerialMapStyle(style);
+      switch (background) {
+        case MapBackground.aerial:
+          style = createAerialMapStyle(style);
+        case MapBackground.cyclingRating:
+          style = createCyclingRatingMapStyle(style, dark: dark);
+        case MapBackground.osm:
+          // Unchanged OSM Liberty by day; the night map stays readable.
+          if (!dark) style = bundled;
+      }
     }
     // Loading and transforming the bundled style is asynchronous. If the
     // theme changes again while it is in progress, an older request must not
@@ -825,7 +834,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       _lastRouteFingerprint = null;
       _mapStyleString = style;
       _renderedMapBackground = style == kOpenFreeMapLibertyStyleAsset
-          ? MapBackground.standard
+          ? MapBackground.osm
           : background;
     });
   }

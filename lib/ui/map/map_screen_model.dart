@@ -72,7 +72,7 @@ class MapScreenViewModel extends ChangeNotifier {
 
   /// Zoom +/- overlay buttons; default on.
   bool _showZoomButtons = true;
-  MapBackground _mapBackground = MapBackground.standard;
+  MapBackground _mapBackground = MapBackground.cyclingRating;
   bool _showMapButton = true;
   final _editedMapPreferences = <_MapPreference>{};
   late final Future<void> _settingsLoaded;

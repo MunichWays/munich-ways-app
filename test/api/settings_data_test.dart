@@ -54,15 +54,27 @@ void main() {
   test('older and unknown map preferences retain safe visible defaults', () {
     for (final json in <Map<String, dynamic>>[
       {},
-      {'mapBackground': 'unknown'}
+      {'mapBackground': 'unknown'},
+      // The former standard map became the cycling map (#315).
+      {'mapBackground': 'standard'},
     ]) {
       final data = SettingsData.fromJson(json);
-      expect(data.mapBackground, MapBackground.standard);
+      expect(data.mapBackground, MapBackground.cyclingRating);
       expect(data.showMapButton, isTrue);
       expect(data.map3dEnabled, isTrue);
       expect(data.radlvorrangnetzVisible, isTrue);
       expect(data.gesamtnetzVisible, isTrue);
     }
+  });
+
+  test('every map view is stored under its stable name (#315)', () {
+    for (final background in MapBackground.values) {
+      final json =
+          SettingsData.defaults.copyWith(mapBackground: background).toJson();
+      expect(json['mapBackground'], background.name);
+      expect(SettingsData.fromJson(json).mapBackground, background);
+    }
+    expect(MapBackground.cyclingRating.name, 'cyclingRating');
   });
 
   test('restores map choice and independently disabled networks and button',

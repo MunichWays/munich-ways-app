@@ -189,8 +189,8 @@ nicht der Linienfarbe. Sie gehören weder zu Stufe 1 noch zu Stufe 2.
 | --- | --- |
 | grün | `path`/`cycleway`; `path` mit Untertyp path, footway oder pedestrian und `bicycle` = yes, designated oder permissive; `track` |
 | gelb | `minor`, `service` (ohne driveway/parking_aisle); grün eingestufte Wege mit `surface=unpaved` |
-| rot | primary, secondary, tertiary samt Rampen; gelb eingestufte Straßen mit `surface=unpaved` |
-| ohne Farbe | motorway, trunk, `bicycle` = no oder dismount, `access=no` ohne Radfreigabe, Treppen, Wege ohne Radfreigabe, Hauptstraßen mit `bicycle=use_sidepath`, Bus- und Baustraßen, Fähren |
+| rot | primary, secondary, tertiary samt Rampen, auch mit `bicycle=use_sidepath` und außerhalb von Tunneln mit `bicycle=no`; gelb eingestufte Straßen mit `surface=unpaved` |
+| ohne Farbe | motorway, trunk, `bicycle` = no (außer Hauptstraßen außerhalb von Tunneln) oder dismount, `access=no` ohne Radfreigabe, Treppen, Wege ohne Radfreigabe, einseitige Radwege (`oneway`, fast immer Begleitwege), Bus- und Baustraßen, Fähren |
 
 Eine fehlende Oberfläche wertet nicht ab. Schwarz kommt in Stufe 1 nicht vor.
 
@@ -200,7 +200,8 @@ Erst Stufe 2 behebt diese Punkte:
 
 - Wo `class:bicycle` vorhanden ist, kennt Stufe 1 den Wert nicht. Die Linien
   von „Weitere Strecken“ liegen darüber und bleiben maßgeblich.
-- Begleitwege an Hauptstraßen erscheinen grün statt wie die Hauptstraße.
+- Zweiseitige Begleitwege an Hauptstraßen erscheinen grün statt wie die
+  Hauptstraße; einseitige bleiben ohne Farbe.
 - Radstreifen, Schutzstreifen und Radwegbreite sind nicht erkennbar. Alle
   Hauptstraßen sind rot.
 - Kopfsteinpflaster ist nicht erkennbar. `compacted` wird mit allen
@@ -231,6 +232,37 @@ Erst Stufe 2 behebt diese Punkte:
 - Quellenangaben wie bei der Standardkarte. Weder neue Netzanfragen noch
   Änderungen am Start oder an den Netz-Overlays.
 
+### Umgesetzt, mit Änderungen nach erster Sichtung (04.12.2026)
+
+- Die Radkarte ersetzt die bisherige Standardkarte und ist Voreinstellung.
+  Gespeichert `standard` (und jeder unbekannte Wert) wird `cyclingRating`.
+- Neue Ansicht „OSM“: der mitgelieferte OSM-Liberty-Stil unverändert, ohne
+  App-Anpassungen, gleiche Quelle (OpenFreeMap). Ein OSM-Carto-Rasterlayer
+  (tile.openstreetmap.org) wurde wegen der Nutzungsregeln der OSMF-Server
+  nicht gewählt.
+- Zoomstaffelung aus Radperspektive, je eine Zoomstufe: Beim Herauszoomen
+  verschwindet zuerst Rot (ab z14 sichtbar), dann Gelb (ab z13), Grün bleibt
+  am längsten. Die grauen Straßen der Grundkarte bleiben zur Orientierung.
+- Grenze: Die OpenFreeMap-Kacheln enthalten Nebenstraßen ab z12, Radwege
+  nennenswert erst ab z13 (z12 nur wenige Routen). Eine Radübersicht bei
+  kleinem Zoom liefern nur die MunichWays-Netze oder die Kacheln aus Stufe 2.
+- Begleitwege an Hauptstraßen (Handytest 04.12.2026): Ein Radweg macht eine
+  Kfz-Hauptstraße nicht weniger stressig. Symbolisch trägt die Straße die
+  Farbe: einseitige Radwege (`oneway`) bleiben ohne Farbe, Hauptstraßen mit
+  `bicycle=use_sidepath` werden rot. Kachelauswertung Innenstadt (5×5 Kacheln
+  z14): einseitige Radwege liegen zu 99 % an einer Straße, zu 85–91 % an einer
+  Hauptstraße; zweiseitige nur zu 3–30 %. Zweiseitige Begleitwege, vor allem
+  außerorts, bleiben in Stufe 1 grün. Radwege an Trunk-Straßen (Teile des
+  Mittleren Rings) verlieren ihr Grün, die Straße bleibt grau.
+  Hauptstraßen mit `bicycle=no` haben in München zu 92 % einen einseitigen
+  Radweg daneben und werden außerhalb von Tunneln ebenfalls rot. Dunkelgrau
+  für Hauptstraßen ohne `use_sidepath` wurde verworfen: 49 % davon haben in
+  München einen einseitigen Radweg daneben, Radstreifen fehlen in den Kacheln.
+- Kartenauswahl: drei Ansichten untereinander, kleine Vorschau links, damit
+  die Bezeichnungen nicht umbrechen.
+- Bewertungslinien liegen unter `building` (nicht unter `housenumber`), damit
+  Gebäude und Beschriftungen sie überdecken.
+
 ### Risiken und Gegenmaßnahmen
 
 | Risiko | Gegenmaßnahme |
@@ -245,8 +277,8 @@ Erst Stufe 2 behebt diese Punkte:
 
 - Stilerzeugung, hell und dunkel: Layer vorhanden, unter `housenumber`,
   Filter und Farben wie in der Tabelle, Standardkarte unverändert.
-- Einstellungen: Speichern und Laden der neuen Ansicht, unbekannter Wert wird
-  `standard`.
+- Einstellungen: Speichern und Laden der neuen Ansicht, unbekannter Wert und
+  `standard` werden `cyclingRating`.
 - Fenster „Karten“: drei Kacheln, Auswahl, Sperre während der Navigation,
   große Schrift.
 
