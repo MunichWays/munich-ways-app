@@ -4,7 +4,14 @@ Stand: 04.12.2026. Analyse auf App-Commit `443140e` (`master`, Version
 `3.2.4+102`) und RadlNavi-Commit `c5d66c6` (nur gelesen). Mit KI anhand des
 Codes, des [Sheets zur Universalformel](https://docs.google.com/spreadsheets/d/11exHG2LjnCirNlB3loxl1ayQnLALrXxG6uVRBk8ZEbo/edit?usp=sharing)
 und des [OpenMapTiles-Schemas](https://openmaptiles.org/schema/#transportation)
-erarbeitet. Es gibt noch keinen Code, keinen Branch und keinen Handytest.
+erarbeitet. Stufe 1 ist inzwischen im Branch `feature/315-kartenlayout`
+umgesetzt und im Handytest bestätigt (siehe unten).
+
+Aktualisiert am 05.12.2026: Die gemeinsame Strategie für App und RadlNavi steht
+im Doc [Fahrrad-Kartenlayer MunichWays – gemeinsame Analyse App #315 / RadlNavi #57](https://claude.ai/artifact/UZuvRFPWkg5NvBfHU4XzDF).
+Alle Strategiefragen sind entschieden; die Zusammenfassung steht im Abschnitt
+„Stufe 2“. Themen der Masterliste sind ein eigenes Projekt und nicht Teil
+dieser Analyse.
 
 User Stories:
 
@@ -25,18 +32,19 @@ Bayern. Die App darf deshalb keine eigene Oberbayern-Grenze mehr erzwingen.
 
 | Stelle | Vorher | Jetzt |
 | --- | --- | --- |
-| Wahl RadlNavi oder BRouter | feste Grenze `assets/routing/oberbayern.json` | `RadlNaviRegion` lädt `https://radlnavi.munichways.de/region.json` einmal pro Start im Hintergrund und speichert sie. Gilt: gespeicherte Fassung, sonst mitgelieferte Oberbayern-Grenze. Ungültige Dateien oder Dateien ohne München werden ignoriert. Routing wartet nie auf den Download. |
+| Wahl RadlNavi oder BRouter | feste Grenze `assets/routing/oberbayern.json` | `RadlNaviRegion` lädt `https://radlnavi.munichways.de/region.json` einmal pro Start im Hintergrund und speichert sie. Gilt: gespeicherte Fassung, sonst die mitgelieferte Kopie `assets/routing/radlnavi_region.json` (Bayern, Stand 04.12.2026). Ungültige Dateien oder Dateien ohne München werden ignoriert. Routing wartet nie auf den Download. |
 | Grenzlinie auf der Karte (bis Zoom 10) | Oberbayern | dieselbe Region, wird nach einem Download ersetzt |
 | „POIs in der Nähe“ | Oberbayern | unverändert Oberbayern: die POI-Daten reichen nur so weit |
 | RadlNavi-Zeitlimit beim ersten Routen | 20 s (Direkt/Entdecker 45 s) | ab 100 km Luftlinie 60 s; kürzere Routen und Neuberechnungen unverändert |
 | Kartengrenzen | keine | unverändert |
 | Adresssuche | weltweit plus Umgebung bevorzugt | unverändert; Treffer außerhalb der Region werden nicht verworfen, weil BRouter weltweit routet |
-| Texte mit „Oberbayern“ | – | erst zur Umstellung ändern |
+| Texte mit „Oberbayern“ | – | auf Bayern geändert (Commit `21c1aa7`) |
 | Testbuilds | – | `RADLNAVI_API_URL` und `RADLNAVI_REGION_URL` per `--dart-define`; Release-Builds setzen sie nie |
 
 Abweichung von der Anweisung: Ohne gespeicherte `region.json` gilt die
-mitgelieferte Oberbayern-Grenze statt „nicht prüfen“. So verhält sich die App
-beim ersten Start offline genau wie bisher.
+mitgelieferte Kopie der Bayern-Region statt „nicht prüfen“. Ändert RadlNavi
+seine Region, muss diese Kopie aktualisiert werden. `oberbayern.json` bleibt
+nur für „POIs in der Nähe“.
 
 Messung der Bayern-Test-API am 04.12.2026 mit den Parametern der App: warm
 0,5 s (Würzburg → Bamberg, 78 km) bis 2,6 s (Aschaffenburg → Passau, 400 km),
@@ -284,22 +292,62 @@ Erst Stufe 2 behebt diese Punkte:
 
 ## Stufe 2 – RadlNavi: Bewertungskacheln für Bayern
 
-Siehe [munichways-radlnavi#57](https://github.com/MunichWays/munichways-radlnavi/issues/57).
-Vorschlag für die Schnittstelle zur App, abzustimmen in der RadlNavi-Story:
+Siehe [munichways-radlnavi#57](https://github.com/MunichWays/munichways-radlnavi/issues/57)
+und das [gemeinsame Analyse-Doc](https://claude.ai/artifact/UZuvRFPWkg5NvBfHU4XzDF).
 
-- Grundlage ist derselbe OSM-Stand wie beim Routing (`map-<region>`, #55,
-  Bayern).
-- Vektorkacheln `{z}/{x}/{y}.pbf`, gzip, bis Zoom 14. MapLibre vergrößert
-  darüber hinaus selbst. Mit allen Straßen wären Kacheln bis Zoom 19 ohne
-  Kompression zu viele Dateien.
-- Je Weg `rating` (−2, −1, 1, 2) und `source` (`munichways` oder `formel`).
-  Weitere Felder wie eine OSM-ID nur bei Bedarf.
-- Zur Feinabstimmung der Farben ein Bericht, wo Formel und `class:bicycle`
-  übereinstimmen und wo nicht.
-- Die App lädt die Kacheln zusätzlich in der Radkarte. Fehlen sie oder ist
-  der Server nicht erreichbar, gelten weiter die Regeln aus Stufe 1.
-- RadlNavi zeigt dieselbe Ebene statt der bisherigen Ebene, die nur
-  `class:bicycle` enthält.
+### Entscheidungen vom 05.12.2026
+
+| Frage | Entscheidung |
+| --- | --- |
+| Welche Linie trägt bei Hauptstraßen mit Radweg die Farbe? | Stufe 2: der Begleitweg, in der Bewertung der Hauptstraße; die Fahrbahn bleibt ohne Farbe. Stufe 1 bleibt unverändert, weil sie Begleitwege nicht sicher erkennt. |
+| Wo entsteht der Layer? | Im RadlNavi-Repo, im selben Wochenbuild und auf demselben OSM-Stand wie das Routing. Ein eigenes Kartenrepo erst bei gemeinsamem Stil, Glyphen, Sprites oder Offline-Paketen. |
+| Nutzt `bike.lua` die Formel für Wege ohne `class:bicycle`? | Ja, wenn der Vergleichsbericht plausibel ist, die Routing-Regressionstests laufen und Vergleichstests mit und ohne `class:bicycle` in München abgenommen sind. Dafür braucht RadlNavi ein Testprofil, das `class:bicycle` ignoriert. |
+| Hosting der Kacheln | Statische Datei außerhalb des nginx-Frontends von RadlNavi; Anbieter nach Traffic. |
+| Region | Bayern. Erweitern erst, wenn Partnerstädte außerhalb dazukommen und die Formel dort geprüft ist. |
+| Offline | Nachrangig. Optional Stadt- oder Tourgebiete mit `maplibre_gl` vorab laden. |
+| OSM-ID in den Kacheln | Ja, wenn die Dateigröße machbar ist, sonst zunächst nein. |
+| RadlNavi-Web | Mittelfristig MapLibre GL JS mit demselben Stil wie die App. |
+| Aktualisierung und Pflege | Wöchentlich mit dem Routing. Die Formel bekommt eine Version, das Sheet bleibt fachliche Vorlage, die Beispieltabelle die Abnahme. |
+
+### Schnittstelle zur App
+
+- Eine Datei `munichways-rating-bayern.pmtiles`, Ebene `rating`, Zoom 10 bis
+  14. MapLibre vergrößert darüber selbst. `maplibre_gl` 0.28.1 unterstützt
+  PMTiles-Quellen auf Android und iOS.
+- Je Weg `r` (−2 bis 2) und `src` (MunichWays oder Formel), dazu die OSM-ID,
+  wenn die Dateigröße das zulässt.
+- Versionierte URL je Build plus eine feste URL auf den aktuellen Stand.
+- `region.json` beschreibt, wo die Kacheln gelten. Dort blendet die Radkarte
+  die Linien aus Stufe 1 aus, außerhalb bleiben sie. Ob das mit dem
+  MapLibre-Ausdruck `within` performant geht, ist zu prüfen.
+- Fehlen die Kacheln oder ist der Server nicht erreichbar, gelten weiter die
+  Regeln aus Stufe 1.
+- RadlNavi zeigt dieselbe Ebene statt `/layers/munichways`, die heute nur
+  `class:bicycle` enthält und bis Zoom 19 unkomprimiert gebaut wird.
+
+### Datenlage in Oberbayern
+
+Eigene Auswertung des Geofabrik-Extrakts Oberbayern vom 05.12.2026 mit
+pyosmium und einer vereinfachten Formel:
+
+- `class:bicycle` deckt 3 % der bewerteten Weg-km ab; 97 % der Farben kämen
+  aus der Formel.
+- Rund 97 % der eingefärbten Hauptstraßen-km würden schwarz, weil Radwege
+  meist als eigene Wege ohne Verweis an der Straße erfasst sind.
+- `is_sidepath` und `footway=sidewalk` stehen an weniger als 1 % der Rad-,
+  Fuß- und Feldwege. Begleitwege sind praktisch nur über den Abstand zur
+  Hauptstraße erkennbar.
+- `cycleway*:width` an Hauptstraßen: unter 0,1 %. Der Breitenbonus greift
+  über die Straße fast nie.
+
+### Reihenfolge
+
+1. RadlNavi: Regelmodul in Lua, Vergleichsbericht Formel gegen
+   `class:bicycle`, Testprofil ohne `class:bicycle` für München.
+2. RadlNavi: Bewertungskacheln für Bayern im Wochenbuild, statisch gehostet.
+3. App: Overlay in der Radkarte, eigenes Release nach #315.
+4. Ausbau: `bike.lua` nutzt die Regel nach Abnahme in München; „Weitere
+   Strecken“ als Kacheln; optional Offline-Gebiete.
 
 ## Später, nicht im Umfang
 
@@ -313,8 +361,8 @@ Vorschlag für die Schnittstelle zur App, abzustimmen in der RadlNavi-Story:
 
 - Genaue Farbtöne, Linienbreiten und Zoomstufen festlegen; im Handytest
   abstimmen.
-- Wie Begleitwege erkannt werden (Stufe 2); vorher messen, wie verbreitet
-  `is_sidepath` und `footway=sidewalk` in Bayern sind.
+- Wie Begleitwege geometrisch erkannt werden (Stufe 2): `is_sidepath` und
+  `footway=sidewalk` sind in Oberbayern zu selten (unter 1 %).
 - `smoothness` very_bad oder horrible stärker abwerten?
 - `fine_gravel`, `grass_paver`, `concrete:lanes`, `cobblestone:flattened` und
   `share_busway` einordnen.
