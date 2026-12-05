@@ -136,7 +136,10 @@ class RadlNaviApi
           {RouteStartHeading? startHeading}) =>
       _routeVariant('discovery', coordinates, startHeading);
 
-  static const String RADLNAVI_URL = "api.radlnavi.munichways.de";
+  /// Production API. Test builds may use the Bavaria test API with
+  /// `--dart-define=RADLNAVI_API_URL=…`; release builds never set it.
+  static const String RADLNAVI_URL = String.fromEnvironment('RADLNAVI_API_URL',
+      defaultValue: "api.radlnavi.munichways.de");
 
   RadlNaviApi(
       {this.baseUrl = RADLNAVI_URL,

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:munich_ways/localization/app_localizations.dart';
 import 'package:munich_ways/model/map_background.dart';
 import 'package:munich_ways/ui/map/map_screen_model.dart';
+import 'package:munich_ways/ui/theme.dart';
 import 'package:munich_ways/ui/widgets/bottom_sheet.dart';
 
 Future<void> showMapLayersSheet(
@@ -71,24 +72,37 @@ class _BikenetSelectionSheetState extends State<BikenetSelectionSheet> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // One card per row: three side by side wrapped the labels.
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final background in MapBackground.values) ...[
                     if (background != MapBackground.values.first)
-                      const SizedBox(width: 12),
-                    Expanded(
-                        child: _MapBackgroundCard(
+                      const SizedBox(height: 8),
+                    _MapBackgroundCard(
                       background: background,
                       selected: model.mapBackground == background,
                       onTap: model.canChangeMapBackground
                           ? () => model.setMapBackground(background)
                           : null,
-                    )),
+                    ),
                   ],
                 ],
               ),
             ),
+            if (model.mapBackground == MapBackground.cyclingRating)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Text(english
+                    ? 'Cycling map: green comfortable, yellow acceptable, red '
+                        'stressful (dashed): main roads, also with a cycle '
+                        'track. Estimated automatically from OpenStreetMap; '
+                        'MunichWays ratings take precedence.'
+                    : 'Radkarte: grün gemütlich, gelb akzeptabel, rot stressig '
+                        '(gestrichelt): Hauptstraßen, auch mit Radweg. '
+                        'Automatisch aus OpenStreetMap geschätzt; '
+                        'MunichWays-Bewertungen haben Vorrang.'),
+              ),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(english
@@ -130,10 +144,12 @@ class _MapBackgroundCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final aerial = background == MapBackground.aerial;
-    final label = aerial
-        ? (context.l10n.isEnglish ? 'Aerial Bavaria' : 'Luftbild Bayern')
-        : 'Standard';
+    final english = context.l10n.isEnglish;
+    final label = switch (background) {
+      MapBackground.cyclingRating => english ? 'Cycling map' : 'Radkarte',
+      MapBackground.osm => 'OSM',
+      MapBackground.aerial => english ? 'Aerial Bavaria' : 'Luftbild Bayern',
+    };
     final colors = Theme.of(context).colorScheme;
     return Semantics(
       selected: selected,
@@ -153,30 +169,33 @@ class _MapBackgroundCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: Row(
             children: [
               SizedBox(
-                height: 104,
-                width: double.infinity,
-                child: aerial
-                    ? Image.asset('images/map_preview_aerial.jpg',
-                        fit: BoxFit.cover)
-                    : const CustomPaint(painter: _StandardMapPreview()),
+                height: 64,
+                width: 96,
+                child: switch (background) {
+                  MapBackground.aerial => Image.asset(
+                      'images/map_preview_aerial.jpg',
+                      fit: BoxFit.cover),
+                  MapBackground.cyclingRating =>
+                    const CustomPaint(painter: _CyclingRatingMapPreview()),
+                  MapBackground.osm =>
+                    const CustomPaint(painter: _OsmMapPreview()),
+                },
               ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(selected ? Icons.check_circle : Icons.circle_outlined,
-                        size: 20,
-                        color: selected ? colors.primary : colors.onSurface),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text(label)),
-                  ],
+              const SizedBox(width: 12),
+              Icon(selected ? Icons.check_circle : Icons.circle_outlined,
+                  size: 20,
+                  color: selected ? colors.primary : colors.onSurface),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(label),
                 ),
               ),
+              const SizedBox(width: 12),
             ],
           ),
         ),
@@ -186,11 +205,13 @@ class _MapBackgroundCard extends StatelessWidget {
 }
 
 /// Local schematic preview: no extra renderer or map downloads in the menu.
-class _StandardMapPreview extends CustomPainter {
-  const _StandardMapPreview();
+class _OsmMapPreview extends CustomPainter {
+  const _OsmMapPreview();
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Stroke widths were drawn for a 104 px high preview.
+    final k = size.height / 104;
     canvas.drawRect(
         Offset.zero & size, Paint()..color = const Color(0xffefefef));
     canvas.drawRect(
@@ -205,29 +226,53 @@ class _StandardMapPreview extends CustomPainter {
         Paint()
           ..color = const Color(0xff9dc8df)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 10);
+          ..strokeWidth = 10 * k);
     for (final y in [.25, .65]) {
       canvas.drawLine(
           Offset(0, size.height * y),
           Offset(size.width, size.height * (y + .1)),
           Paint()
             ..color = const Color(0xffd0b888)
-            ..strokeWidth = 9);
+            ..strokeWidth = 9 * k);
       canvas.drawLine(
           Offset(0, size.height * y),
           Offset(size.width, size.height * (y + .1)),
           Paint()
             ..color = Colors.white
-            ..strokeWidth = 6);
+            ..strokeWidth = 6 * k);
     }
-    canvas.drawLine(
-        Offset(size.width * .7, 0),
-        Offset(size.width * .5, size.height),
-        Paint()
-          ..color = const Color(0xff4f98a5)
-          ..strokeWidth = 3);
   }
 
   @override
-  bool shouldRepaint(_StandardMapPreview oldDelegate) => false;
+  bool shouldRepaint(_OsmMapPreview oldDelegate) => false;
+}
+
+/// The standard preview with rated streets: green path, yellow street and a
+/// dashed red main road.
+class _CyclingRatingMapPreview extends CustomPainter {
+  const _CyclingRatingMapPreview();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const _OsmMapPreview().paint(canvas, size);
+    Paint line(Color color) => Paint()
+      ..color = color
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(size.width * .7, 0),
+        Offset(size.width * .5, size.height), line(AppColors.mapGreen));
+    canvas.drawLine(Offset(0, size.height * .65),
+        Offset(size.width, size.height * .75), line(const Color(0xffe6b800)));
+    final red = line(AppColors.mapRed)..strokeCap = StrokeCap.butt;
+    final start = Offset(0, size.height * .25);
+    final end = Offset(size.width, size.height * .35);
+    const segments = 12;
+    for (var i = 0; i < segments; i += 2) {
+      canvas.drawLine(Offset.lerp(start, end, i / segments)!,
+          Offset.lerp(start, end, (i + 1) / segments)!, red);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CyclingRatingMapPreview oldDelegate) => false;
 }

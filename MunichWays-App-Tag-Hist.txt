@@ -1,0 +1,184 @@
+git switch master
+git pull
+
+-------------------------------------------------------------------
+Test 04.12.2026: 3.2.4+102
+-------------------------------------------------------------------
+- b105: Kartenlayout MunichWays weltweit #315
+- b104: Routing ganz Bayern
+- b99-103: Stabilisierung, Versions upgrades, Abbiegung verpasst, Ansagen Feintuning, Warnung bei GPS-Position ungenau
+-------------------------------------------------------------------
+Produktion 23.11.2026: 3.2.3+98
+-------------------------------------------------------------------
+- b97/98 Große-Kreuzungen klare Ansagen/Hinweise #305
+- b97 Ansagen nach Tunnel, Neuberechnung stabiler und schneller
+- b93 Hinweise oben anzeigen, Layout Desgin Verbesserungen #290
+- b92 Routenmodus "Entdeckertour" #299
+- b91 POI Geheimtipps #268
+- b90 Sateliten Ansicht, weitere Kartenansichten #281
+- b89 Bewertungen nach Fahrt-Meilensteinen erneut anfragen #296
+
+-------------------------------------------------------------------
+Produktion 26.10.2026: 3.2.1+87
+-------------------------------------------------------------------
+2026-10-25
+- b88 Ansagen durch nächste Ansage übersprechen vermeiden - fix Kartenfreeze Android erste Fahrt #287
+- b88: Sprachansagen nach Neuinstallation standardmäßig einschalten #293
+2026-10-24
+- b87 Hauseingang, 3D manuell, Start Zoom #291
+- b86 GPx Import bis 50 statt 20 Zwischenziele #288
+2026-10-22
+- b85 leichte 3D Ansicht für bessere Orientierung während der Navigation #276
+- b85 Tipps ergänzen Route importieren #271
+- b85 Ansagen Bugfix-Feintuning #282
+2026-10-18 
+- b84 Startansagen #278
+- b83 Zielanzeige Minuten bis Ziel mit Uhrzeit #275
+- b83 Navigation bei schieben der Karte nicht pausieren #274
+- b82 Route verlassen mit U-Turn #273
+------------------------------------
+Tags und release nicht mehr nötig, deployment per Android/iOS workflows mit Versionsprüfung
+
+2026-10-15 
+- b81 Route importieren aus RadlNavi, komoot per Link/QR-Code #265
+- b80: Straßennamen bei Straßenmanövern ansagen (#262)- #264
+- b79 RadlNavi V2.3.5 / App b79: Route am PC planen mit App fahren #168
+- b78 bugfix iOS Ansage Route verlassen #260
+git tag -a 3.2.1+81 -m "33.2.1+81"
+git push origin 3.2.1+81
+--------------------------------------------------------
+2026-10-11 Betatest:
+- b77 automatische Aktualisierung KM/Min bis zum Ziel #189
+- b76 App-Store Bewertung anfragen - Diagnosedaten #257
+git tag -a 3.2.1+77 -m "3.2.1+77"
+git push origin 3.2.1+77
+---------------------
+2026-10-10:
+- b75 Tipps (Tutorial) beim ersten Start #144
+- Route planen: Layout Start/Ziel #254
+- POIs als Favoriten, letzte Ziele vorbelegen #217
+- Willkommen und Disclaimer bei Erstinstallation #209
+git tag -a 3.2.0+75 -m "3.2.0+75"
+git push origin 3.2.0+75
+
+2026-10-08 b74: Adresse suchen: Alternativer Name, Handy-Einstellung dunkel, Lautsprecher an bei initialer Berechtigung, b73: BRouter mit Ansagen, b72 Version Updates
+git tag -a 3.2.0+74 -m "3.2.0+74"
+git push origin 3.2.0+74
+-------------------------------------------------------------------
+Produktion 05.10.2026: 3.1.23+71
+-------------------------------------------------------------------
+2026-10-04 #242 b70 und b71: iOS-Audiohintergrundmodus Berechtigung
+git tag -a 3.1.23+71 -m "3.1.23+71"
+git push origin 3.1.23+71
+--------------------
+b69 Fehlerversuch Ansagencheck verworfen
+--------------------
+2026-09-29 #240 Ansagen: Ansagen "... auf Radweg" "... auf Straße", „Weiter geradeaus.“, rotes Aufnahmesymbol
+git tag -a 3.1.23+68 -m "3.1.23+68"
+git push origin 3.1.23+68
+---------------------
+2026-09-27 #236 Ansagen: Nur noch Paare aus zwei leichten Abbiegungen unterdrücken. Birketweg: Beide Hinweise bleiben erhalten.
+           #137: Sprachansagen bei Zieleingeben: b67 basic
+git tag -a 3.1.23+67 -m "3.1.23+67"
+git push origin 3.1.23+67
+--------------------
+2026-09-27 #235 Pause Funktion, Anwohnerstraßen auf der Hintergrundkarte dezent gelb, Standard zoom Level während Navigation kleiner.
+git tag -a 3.1.23+66 -m "3.1.23+66"
+git push origin 3.1.23+66
+--------------------
+2026-09-05 #233 Direkte RadlNavi-Route, Fastbike als BRouter-Fallback, Schiebestrecken gestrichelt, automatische Neuberechnung robuster, GPS-, Timeout- und Fehler-Recovery verbessert
+git tag -a 3.1.23+65 -m "3.1.23+65"
+git push origin 3.1.23+65
+--------------------
+2026-09-05 #228, #223, #229, #211 grün-dunkler, direkte-Route, google warnungen Bedienbarkeit, fix Performance Komfort-Index entkoppelt
+git tag -a 3.1.23+64 -m "3.1.23+64"
+git push origin 3.1.23+64
+--------------------
+2026-09-04 #211 Komfort-Index, #220: statt Ansage "Sprachansage aktiviert" den nächsten Hinweis ansagen, iPhone blaue route 2 Pixel breiter, #226: Auf Karte achten Sonderfälle Gesamtlogik
+git tag -a 3.1.23+63 -m "3.1.23+63"
+git push origin 3.1.23+63
+--------------------
+2026-08-30 #212: Energiesparmodus, #216:  Stabilisierung: letzter Kartenausschnitt, initial Bewertungen Timeout6 --> 30 Sek, rinkwasserbrunnen kleiner
+git tag -a 3.1.22+62 -m "3.1.22+62"
+git push origin 3.1.22+62
+--------------------
+2026-08-29 #208:  Stabilisierung:  initiales laden, Dunkelmodus switch - links EveryDoor, RadlNavi - Karte Oberbayern - Querformat 
+git tag -a 3.1.21+61 -m "3.1.21+61"
+git push origin 3.1.21+61
+--------------------
+2026-08-22 #200-#204:  App auf neues MunichWays RadlNavi umstellen
+git tag -a 3.1.20+60 -m "3.1.20+60"
+git push origin 3.1.20+60
+--------------------
+2026-08-18 #191-#194:  bugfixing, Dunkelmodus bei Nacht, Versions-Upgrades, Kartenstil Wege für Fahrrad
+git tag -a 3.1.19+58 -m "3.1.19+58"
+git push origin 3.1.19+58
+--------------------
+2026-08-18 #191-#194:  bugfixing, Dunkelmodus bei Nacht, Versions-Upgrades, Kartenstil Wege für Fahrrad
+git tag -a 3.1.18+57 -m "3.1.18+57"
+git push origin 3.1.18+57
+--------------------
+2026-08-10 #181 Start / Ziel auf Karte verschieben, Wohin Fenster im MunichWays Style gestaltet, kein versehentliches öffnen der Strecken-Details mehr, Bei Stillstand wird keine Warnung „Route verlassen“ mehr, Apple Warnung loswerden
+git tag -a 3.1.17+56 -m "3.1.17+56"
+git push origin 3.1.17+56
+--------------------
+2026-08-10 #181 Start / Ziel auf Karte verschieben, Wohin Fenster im MunichWays Style gestaltet, kein versehentliches öffnen der Strecken-Details mehr, Bei Stillstand wird keine Warnung „Route verlassen“ mehr, Apple Warnung loswerden
+git tag -a 3.1.16+55 -m "3.1.16+55"
+git push origin 3.1.16+55
+--------------------
+2026-08-10 #171, #173 #176-179 automatisch Route neu berechnen, Startbildschirm und Rasterfenster, linien rot/grün Schwäche, Umlaufsperren, Routenplaner verbessert Sortiermöglichkeit
+git tag -a 3.1.15+54 -m "3.1.15+54"
+git push origin 3.1.15+54
+--------------------
+2026-08-07 #166 Routenwunsch, Einstellungen priorisiert, Letzte Ziele Bedienbarkeit verbessert, Bug 2 Adresssuche POIs ohne Straße, bRouter ohne Hinweise und Ansage, bugfix Kompass Symbol, workaround RadlNavi bug bei rechts/links kombinationen, RV-Netz asset manuall aktualisiert
+git tag -a 3.1.14+53 -m "3.1.14+53"
+git push origin 3.1.14+53
+--------------------
+2026-08-02 #164 Headerleiste, Adressanzeige Formatierung, Favoriten und Letzte Ziele verfeinern, letzte Meter abseits von erlaubten Wegen gestrichelt, Routen mit Zwischenzielen und überlappenden Hin- und Rückwegen, "keine Ansage..' rauszoomen, Standort deaktiviert während App läuft
+git tag -a 3.1.13+52 -m "3.1.13+52"
+git push origin 3.1.13+52
+---
+2026-07-29 #162 Android Play Console Empfehlungen / Warnungen, Kein Dialog „Punkt benennen“ bei direkt tippen auf Karte, Neuer Ladeablauf RV geojson als asset, Email sortierung
+git tag -a 3.1.12+51 -m "3.1.12+51"
+git push origin 3.1.12+51
+---
+2026-07-29 #160 Feedback im Detailbereich, Zielbutton gelb, Deatilsbereich Felder, 90 Grad Kurven
+git tag -a 3.1.11+50 -m "3.1.11+50"
+git push origin 3.1.11+50
+---
+2026-07-29 #157 Zwischenziel-ansagen_Punkt benennen_bug-kein-Netz_Ladedauer
+git tag -a 3.1.10+49 -m "3.1.10+49"
+git push origin 3.1.10+49
+---
+2026-07-28 #154 Favoriten, Ansagen, Zwischenhalte Verbesserungen
+git tag -a 3.1.9+48 -m "3.1.9+48"
+git push origin 3.1.9+48
+---
+2026-07-27 #150 Route planen mit anderer Startposition und Zwischenhalten
+2026-07-27 #149 fix weltweite Routen (Brouter timeout, Suche International gefixed)
+git tag -a 3.1.8+47 -m "3.1.8+47"
+git push origin 3.1.8+47
+
+2026-07-26 bug fix notification 
+git tag -a 3.1.7+46 -m "3.1.7+46"
+git push origin 3.1.7+46
+
+2026-07-26 Ansage auch bei Handy im Standby als Fix im Alphatest
+git tag -a 3.1.7+45 -m "3.1.7+45"
+git push origin 3.1.7+45
+
+2026-07-26 BRouter
+git tag -a 3.1.7+44 -m "3.1.7+44"
+git push origin 3.1.7+44
+
+-------
+2026-07-25 Sprachansage
+git tag -a 3.1.6+43 -m "3.1.6+43"
+git push origin 3.1.6+43
+
+-----
+Suche
+git tag -a 3.1.5+42 -m "3.1.5+42"
+git push origin 3.1.5+42
+
+

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:munich_ways/api/settings_store.dart';
 import 'package:munich_ways/model/map_background.dart';
 import 'package:munich_ways/ui/map/aerial_map_style.dart';
+import 'package:munich_ways/ui/map/cycling_rating_map_style.dart';
 import 'package:munich_ways/ui/map/dark_map_style.dart';
 import 'package:munich_ways/ui/map/map_attribution.dart';
 import 'package:munich_ways/ui/map/map_overlay/bikenet_selection_sheet.dart';
@@ -111,6 +112,149 @@ void main() {
     });
   }
 
+  for (final dark in [false, true]) {
+    test('cycling map rates streets below buildings and labels, dark=$dark',
+        () {
+      final base = dark
+          ? createDarkMapStyle(bundledStyle)
+          : createCyclingMapStyle(bundledStyle);
+      final style = jsonDecode(createCyclingRatingMapStyle(base, dark: dark))
+          as Map<String, dynamic>;
+      expect(style['sources'], (jsonDecode(base) as Map)['sources']);
+      final layers = (style['layers'] as List).cast<Map<String, dynamic>>();
+      int index(String id) => layers.indexWhere((layer) => layer['id'] == id);
+      final stress = layers[index(kCyclingRatingStressLayerId)];
+      final acceptable = layers[index(kCyclingRatingAcceptableLayerId)];
+      final quiet = layers[index(kCyclingRatingComfortLayerId)];
+      // Green above yellow above red, all below buildings and labels.
+      expect(index(kCyclingRatingStressLayerId), index('building') - 3);
+      expect(index(kCyclingRatingAcceptableLayerId), index('building') - 2);
+      expect(index(kCyclingRatingComfortLayerId), index('building') - 1);
+      expect(index('bridge_motorway'),
+          lessThan(index(kCyclingRatingStressLayerId)));
+      // Zooming out, red goes first and green last (no car perspective).
+      expect(quiet['minzoom'], isNull);
+      // One zoom step each, from where the tiles contain paths (13).
+      expect(acceptable['minzoom'], 13);
+      expect(stress['minzoom'], 14);
+      expect(index(kOpenFreeMapBasemapOverlayBelowLayerId),
+          greaterThan(index('building')));
+      for (final layer in [quiet, acceptable, stress]) {
+        expect(layer['source'], 'openmaptiles');
+        expect(layer['source-layer'], 'transportation');
+        final width = layer['paint']['line-width'] as List;
+        // Never wider than the MunichWays network casing, which covers it.
+        expect(width.sublist(3), [11, 1.2, 14, 2.0, 17, 3.2, 20, 4.5]);
+      }
+      expect(stress['paint']['line-dasharray'], isNotNull);
+      expect(quiet['paint']['line-dasharray'], isNull);
+      expect(quiet['paint']['line-color'], dark ? '#27f5a5' : '#298a63');
+      expect(acceptable['paint']['line-color'], dark ? '#ffd000' : '#e6b800');
+      String? rating(Map<String, Object> properties) {
+        final matches = [
+          for (final (name, layer) in [
+            ('green', quiet),
+            ('yellow', acceptable),
+            ('red', stress),
+          ])
+            if (_evaluate(layer['filter'], properties) == true) name,
+        ];
+        expect(matches.length, lessThanOrEqualTo(1), reason: '$properties');
+        return matches.firstOrNull;
+      }
+
+      const cycleway = {'class': 'path', 'subclass': 'cycleway'};
+      expect(rating(cycleway), 'green');
+      expect(rating({...cycleway, 'surface': 'unpaved'}), 'yellow');
+      expect(
+          rating({
+            'class': 'path',
+            'subclass': 'path',
+            'bicycle': 'designated',
+          }),
+          'green');
+      // One-way cycle paths are sidepaths: the street beside them is rated.
+      expect(rating({...cycleway, 'oneway': 1}), isNull);
+      expect(
+          rating({
+            'class': 'path',
+            'subclass': 'path',
+            'bicycle': 'designated',
+            'oneway': -1,
+          }),
+          isNull);
+      expect(rating({'class': 'path', 'subclass': 'footway'}), isNull);
+      expect(rating({'class': 'path', 'subclass': 'steps', 'bicycle': 'yes'}),
+          isNull);
+      expect(rating({'class': 'track'}), 'green');
+      expect(rating({'class': 'minor'}), 'yellow');
+      expect(rating({'class': 'minor', 'surface': 'unpaved'}), 'red');
+      expect(rating({'class': 'service'}), 'yellow');
+      expect(rating({'class': 'service', 'service': 'parking_aisle'}), isNull);
+      expect(rating({'class': 'secondary'}), 'red');
+      // A main road with cycle tracks stays red, also when closed to bikes;
+      // a tunnel closed to bikes stays grey.
+      expect(rating({'class': 'primary', 'bicycle': 'use_sidepath'}), 'red');
+      expect(rating({'class': 'primary', 'bicycle': 'no'}), 'red');
+      expect(
+          rating({'class': 'tertiary', 'bicycle': 'no', 'brunnel': 'bridge'}),
+          'red');
+      expect(rating({'class': 'primary', 'bicycle': 'no', 'brunnel': 'tunnel'}),
+          isNull);
+      expect(rating({'class': 'primary', 'brunnel': 'tunnel'}), 'red');
+      expect(rating({'class': 'primary', 'bicycle': 'dismount'}), isNull);
+      expect(rating({'class': 'minor', 'bicycle': 'no'}), isNull);
+      expect(rating({...cycleway, 'bicycle': 'no'}), isNull);
+      expect(rating({'class': 'minor', 'access': 'no'}), isNull);
+      expect(rating({'class': 'minor', 'access': 'no', 'bicycle': 'yes'}),
+          'yellow');
+      expect(rating({'class': 'trunk'}), isNull);
+      expect(rating({'class': 'motorway'}), isNull);
+      for (final layer in layers) {
+        final id = layer['id'] as String;
+        if (id.endsWith('_minor_street') ||
+            id.endsWith('_paved_cycle') ||
+            id.endsWith('_paved_track')) {
+          expect(layer['layout']['visibility'], 'none', reason: id);
+        }
+      }
+      expect(
+          layers.map((layer) => layer['id']).toSet(), hasLength(layers.length));
+    });
+  }
+
+  testWidgets('the cycling map is the default card with a short legend (#315)',
+      (tester) async {
+    final store = MemoryMapSettings();
+    final model =
+        MapScreenViewModel(store: store, setScreenAwake: (_) async {});
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: BikenetSelectionSheet(model: model))));
+    await tester.pumpAndSettle();
+    expect(find.text('Standard'), findsNothing);
+    expect(find.text('Luftbild Bayern'), findsOneWidget);
+    expect(model.mapBackground, MapBackground.cyclingRating);
+    expect(find.textContaining('Radkarte:'), findsOneWidget);
+    await tester.tap(find.text('OSM'));
+    await tester.pumpAndSettle();
+    expect(model.mapBackground, MapBackground.osm);
+    expect(find.textContaining('Radkarte:'), findsNothing);
+    await tester.tap(find.text('Radkarte'));
+    await tester.pumpAndSettle();
+    expect(model.mapBackground, MapBackground.cyclingRating);
+    expect(find.textContaining('Radkarte:'), findsOneWidget);
+    expect(
+        tester
+            .getSemantics(find.bySemanticsLabel('Radkarte'))
+            .flagsCollection
+            .isSelected,
+        Tristate.isTrue);
+    await tester.pump();
+    expect(store.data.mapBackground, MapBackground.cyclingRating);
+    expect(tester.takeException(), isNull);
+  });
+
   test('navigation locks background while riding and permits changes in pause',
       () async {
     final store = MemoryMapSettings();
@@ -124,26 +268,26 @@ void main() {
     model.locationState = LocationState.FOLLOW_AND_ROTATE_MAP;
     expect(await model.startNavigation(), isTrue);
     expect(model.canChangeMapBackground, isFalse);
-    model.setMapBackground(MapBackground.standard);
+    model.setMapBackground(MapBackground.cyclingRating);
     expect(model.mapBackground, MapBackground.aerial);
     model.pauseNavigation();
     expect(model.canChangeMapBackground, isTrue);
-    model.setMapBackground(MapBackground.standard);
-    expect(model.mapBackground, MapBackground.standard);
+    model.setMapBackground(MapBackground.cyclingRating);
+    expect(model.mapBackground, MapBackground.cyclingRating);
     await Future<void>.delayed(Duration.zero);
-    expect(store.data.mapBackground, MapBackground.standard);
+    expect(store.data.mapBackground, MapBackground.cyclingRating);
     expect(model.navigationPaused, isTrue);
     model.locationState = LocationState.FOLLOW_AND_ROTATE_MAP;
     await model.startNavigation();
     model.setMapBackground(MapBackground.aerial);
-    expect(model.mapBackground, MapBackground.standard);
+    expect(model.mapBackground, MapBackground.cyclingRating);
     model.locationState = LocationState.NOT_AVAILABLE;
     expect(model.canChangeMapBackground, isFalse);
     model.clearDestination();
     expect(model.canChangeMapBackground, isTrue);
-    model.setMapBackground(MapBackground.standard);
+    model.setMapBackground(MapBackground.cyclingRating);
     await Future<void>.delayed(Duration.zero);
-    expect(store.data.mapBackground, MapBackground.standard);
+    expect(store.data.mapBackground, MapBackground.cyclingRating);
     expect(store.data.showMapButton, isFalse);
     expect(store.data.gesamtnetzVisible, isFalse);
   });
@@ -179,7 +323,7 @@ void main() {
     final start = model.startNavigation();
     expect(model.navigationStartPending, isTrue);
     model.setMapBackground(MapBackground.aerial);
-    expect(model.mapBackground, MapBackground.standard);
+    expect(model.mapBackground, MapBackground.cyclingRating);
     model.permission.complete();
     expect(await start, isFalse);
     expect(model.canChangeMapBackground, isTrue);
@@ -197,7 +341,7 @@ void main() {
     store.loaded.complete(
         SettingsData.defaults.copyWith(mapBackground: MapBackground.aerial));
     await Future<void>.delayed(Duration.zero);
-    expect(model.mapBackground, MapBackground.standard);
+    expect(model.mapBackground, MapBackground.cyclingRating);
     expect(model.navigationStarted, isTrue);
   });
 
@@ -379,4 +523,34 @@ class _DelayedSettings extends MemoryMapSettings {
   final loaded = Completer<SettingsData>();
   @override
   Future<SettingsData> load() => loaded.future;
+}
+
+/// Evaluates the subset of MapLibre expressions the rating filters use, for a
+/// line feature with [properties].
+Object? _evaluate(Object? expression, Map<String, Object> properties) {
+  if (expression is! List) return expression;
+  final args = expression.skip(1).toList();
+  return switch (expression.first) {
+    'all' => args.every((arg) => _evaluate(arg, properties) == true),
+    'any' => args.any((arg) => _evaluate(arg, properties) == true),
+    '!' => _evaluate(args[0], properties) != true,
+    '==' => _evaluate(args[0], properties) == _evaluate(args[1], properties),
+    '!=' => _evaluate(args[0], properties) != _evaluate(args[1], properties),
+    'get' => properties[args[0]],
+    'geometry-type' => 'LineString',
+    'to-string' => '${_evaluate(args[0], properties) ?? ''}',
+    'match' => _match(args, properties),
+    _ => throw UnsupportedError('${expression.first}'),
+  };
+}
+
+Object? _match(List<Object?> args, Map<String, Object> properties) {
+  final input = _evaluate(args[0], properties);
+  for (var i = 1; i + 1 < args.length; i += 2) {
+    final labels = args[i];
+    if (labels is List ? labels.contains(input) : labels == input) {
+      return _evaluate(args[i + 1], properties);
+    }
+  }
+  return _evaluate(args.last, properties);
 }

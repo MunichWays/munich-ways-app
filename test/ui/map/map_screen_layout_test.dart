@@ -129,7 +129,7 @@ void main() {
         isNotNull);
     // Callbacks from the disposed map must not replace the retained camera.
     original.onCameraMove!(const CameraPosition(target: LatLng(0, 0), zoom: 3));
-    model.setMapBackground(MapBackground.standard);
+    model.setMapBackground(MapBackground.cyclingRating);
     model.setMapBackground(MapBackground.aerial);
     await tester.runAsync(() async {
       await rootBundle.loadString(kOpenFreeMapLibertyStyleAsset);
@@ -141,7 +141,7 @@ void main() {
         isNotNull);
     model.locationState = LocationState.FOLLOW_AND_ROTATE_MAP;
     await model.startNavigation();
-    model.setMapBackground(MapBackground.standard);
+    model.setMapBackground(MapBackground.cyclingRating);
     expect(model.mapBackground, MapBackground.aerial);
     await tester.pumpWidget(MaterialApp(theme: ThemeData.dark(), home: screen));
     await tester.runAsync(() async {
@@ -158,7 +158,7 @@ void main() {
     expect(find.byTooltip('Karte auswählen'), findsNothing);
     model.pauseNavigation();
     await tester.pump();
-    model.setMapBackground(MapBackground.standard);
+    model.setMapBackground(MapBackground.cyclingRating);
     await tester.runAsync(() async {
       await rootBundle.loadString(kOpenFreeMapLibertyStyleAsset);
     });

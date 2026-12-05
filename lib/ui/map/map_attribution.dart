@@ -9,7 +9,7 @@ class MapAttribution extends StatelessWidget {
     super.key,
     required this.expanded,
     this.inline = false,
-    this.background = MapBackground.standard,
+    this.background = MapBackground.cyclingRating,
   });
 
   final bool expanded;

@@ -179,7 +179,7 @@ class SettingsData {
     this.mapBearing,
     this.energySavingEnabled = false,
     this.map3dEnabled = true,
-    this.mapBackground = MapBackground.standard,
+    this.mapBackground = MapBackground.cyclingRating,
     this.showMapButton = true,
     this.radlvorrangnetzVisible = true,
     this.gesamtnetzVisible = true,
@@ -341,9 +341,11 @@ class SettingsData {
       mapBearing: (json['mapBearing'] as num?)?.toDouble(),
       energySavingEnabled: json['energySavingEnabled'] as bool? ?? false,
       map3dEnabled: json['map3dEnabled'] as bool? ?? true,
-      mapBackground: json['mapBackground'] == 'aerial'
-          ? MapBackground.aerial
-          : MapBackground.standard,
+      // The former "standard" and unknown names, also from newer versions,
+      // fall back to the default cycling map (#315).
+      mapBackground: MapBackground.values.firstWhere(
+          (background) => background.name == json['mapBackground'],
+          orElse: () => MapBackground.cyclingRating),
       showMapButton: json['showMapButton'] as bool? ?? true,
       radlvorrangnetzVisible: json['radlvorrangnetzVisible'] as bool? ?? true,
       gesamtnetzVisible: json['gesamtnetzVisible'] as bool? ?? true,

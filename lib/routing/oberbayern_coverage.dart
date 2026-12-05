@@ -7,19 +7,19 @@ abstract interface class RoutingCoverage {
   Future<bool> contains(LatLng point);
 }
 
+/// The bundled Upper Bavaria boundary: the area of the MunichWays POI data.
+/// RadlNavi routes in a larger region, see [RadlNaviRegion].
 class OberbayernCoverage implements RoutingCoverage {
   OberbayernCoverage({
     Future<String> Function()? loadGeoJson,
-  }) : _loadGeoJson = loadGeoJson ??
-            (() => rootBundle.loadString(
-                  'assets/routing/oberbayern.json',
-                ));
+  }) : _loadGeoJson = loadGeoJson ?? (() => rootBundle.loadString(assetPath));
+
+  static const assetPath = 'assets/routing/oberbayern.json';
 
   final Future<String> Function() _loadGeoJson;
   Future<Map<String, dynamic>>? _featureCollection;
   Future<List<LatLng>>? _polygon;
 
-  /// The exact routing-service boundary, also used by the map overview.
   Future<Map<String, dynamic>> get featureCollection =>
       _featureCollection ??= _loadFeatureCollection();
 

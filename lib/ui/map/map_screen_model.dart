@@ -17,7 +17,7 @@ import 'package:munich_ways/model/map_background.dart';
 import 'package:munich_ways/model/polyline.dart';
 import 'package:munich_ways/model/saved_route.dart';
 import 'package:munich_ways/model/street_details.dart';
-import 'package:munich_ways/routing/oberbayern_coverage.dart';
+import 'package:munich_ways/routing/radlnavi_region.dart';
 import 'package:munich_ways/routing/route_error_message.dart';
 import 'package:munich_ways/routing/routing_preferences.dart';
 import 'package:munich_ways/routing/routing_provider.dart';
@@ -72,7 +72,7 @@ class MapScreenViewModel extends ChangeNotifier {
 
   /// Zoom +/- overlay buttons; default on.
   bool _showZoomButtons = true;
-  MapBackground _mapBackground = MapBackground.standard;
+  MapBackground _mapBackground = MapBackground.cyclingRating;
   bool _showMapButton = true;
   final _editedMapPreferences = <_MapPreference>{};
   late final Future<void> _settingsLoaded;
@@ -499,7 +499,7 @@ class MapScreenViewModel extends ChangeNotifier {
         RoutingService(
           radlNavi: RadlNaviApi(),
           bRouter: BRouterApi(),
-          radlNaviCoverage: OberbayernCoverage(),
+          radlNaviCoverage: RadlNaviRegion.shared,
         );
     _routingWarmup = RoutingWarmup(_routingService.warmUp);
     _detailDestinationsStore = detailDestinationsStore ?? recentSearchesRepo;

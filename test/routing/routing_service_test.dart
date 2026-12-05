@@ -208,6 +208,42 @@ void main() {
     expect(bRouter.calls, 1);
   });
 
+  test('a long route across Bavaria waits up to 60 s for RadlNavi (#55)',
+      () async {
+    const wuerzburg = LatLng(49.794, 9.929);
+    const passau = LatLng(48.575, 13.461);
+    expect(RoutingService.isLongRoute(const [munich, rosenheim]), isFalse);
+    expect(RoutingService.isLongRoute(const [wuerzburg, passau]), isTrue);
+    expect(
+        RoutingService.isLongRoute(const [munich, rosenheim, munich]), isTrue);
+
+    final service = RoutingService(
+      radlNavi: _FakeProvider(result: Completer<CycleRoute>().future),
+      bRouter: _FakeProvider(),
+      radlNaviCoverage: _FakeCoverage({munich, rosenheim, wuerzburg, passau}),
+      requestTimeout: const Duration(milliseconds: 10),
+      longRouteRequestTimeout: const Duration(milliseconds: 300),
+    );
+    expect(
+        RoutingService(
+          radlNavi: _FakeProvider(),
+          bRouter: _FakeProvider(),
+          radlNaviCoverage: _FakeCoverage({munich}),
+        ).longRouteRequestTimeout,
+        const Duration(seconds: 60));
+    Future<Duration> fallbackAfter(List<LatLng> points) async {
+      final watch = Stopwatch()..start();
+      await service.route(points,
+          mode: RoutingMode.automatic, bRouterProfile: BRouterProfile.trekking);
+      return watch.elapsed;
+    }
+
+    expect(await fallbackAfter(const [munich, rosenheim]),
+        lessThan(const Duration(milliseconds: 250)));
+    expect(await fallbackAfter(const [wuerzburg, passau]),
+        greaterThanOrEqualTo(const Duration(milliseconds: 290)));
+  });
+
   test(
       'an urgent recalculation waits 20 s for RadlNavi (field test 02.12.2026)',
       () {
