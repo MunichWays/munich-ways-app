@@ -261,7 +261,7 @@ void main() {
       lessThan(tester.getTopLeft(reloadNetwork).dy),
     );
     expect(
-      find.text('RadlNavi (Oberbayern) / BRouter (weltweit)'),
+      find.text('RadlNavi (Bayern) / BRouter (weltweit)'),
       findsNothing,
     );
 

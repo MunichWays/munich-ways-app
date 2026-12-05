@@ -7,8 +7,8 @@ abstract interface class RoutingCoverage {
   Future<bool> contains(LatLng point);
 }
 
-/// The bundled Upper Bavaria boundary. It is the area of the MunichWays POI
-/// data and the fallback of [RadlNaviRegion] before `region.json` was stored.
+/// The bundled Upper Bavaria boundary: the area of the MunichWays POI data.
+/// RadlNavi routes in a larger region, see [RadlNaviRegion].
 class OberbayernCoverage implements RoutingCoverage {
   OberbayernCoverage({
     Future<String> Function()? loadGeoJson,

@@ -6,13 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:munich_ways/common/logger_setup.dart';
-import 'package:munich_ways/routing/oberbayern_coverage.dart';
+import 'package:munich_ways/routing/oberbayern_coverage.dart'
+    show RoutingCoverage;
 import 'package:path_provider/path_provider.dart';
 
-/// Region RadlNavi routes in, published by the RadlNavi web frontend. It is
-/// Upper Bavaria today and becomes Bavaria with munichways-radlnavi #55,
-/// without a new app release. Test builds may point to the Bavaria test
-/// frontend with `--dart-define=RADLNAVI_REGION_URL=…`.
+/// Region RadlNavi routes in, published by the RadlNavi web frontend: Bavaria
+/// since munichways-radlnavi #55. A changed region needs no app release. Test
+/// builds may point to a test frontend with
+/// `--dart-define=RADLNAVI_REGION_URL=…`.
 const radlNaviRegionUrl = String.fromEnvironment(
   'RADLNAVI_REGION_URL',
   defaultValue: 'https://radlnavi.munichways.de/region.json',
@@ -20,8 +21,8 @@ const radlNaviRegionUrl = String.fromEnvironment(
 
 /// The RadlNavi routing boundary.
 ///
-/// Uses the last stored `region.json`, otherwise the bundled Upper Bavaria
-/// boundary, so routing and the map never wait for the network and behave as
+/// Uses the last stored `region.json`, otherwise the bundled copy of it
+/// ([bundledAssetPath], Bavaria as of 04.12.2026), so routing and the map never wait for the network and behave as
 /// before when the file is unreachable. The first use loads the current file
 /// once in the background; a valid newer boundary replaces the stored one and
 /// is announced on [updates]. A file that is malformed or does not contain
@@ -36,14 +37,18 @@ class RadlNaviRegion implements RoutingCoverage {
     this.downloadTimeout = const Duration(seconds: 10),
   })  : _directoryProvider =
             directoryProvider ?? getApplicationSupportDirectory,
-        _loadBundled = loadBundled ??
-            (() => rootBundle.loadString(OberbayernCoverage.assetPath)),
+        _loadBundled =
+            loadBundled ?? (() => rootBundle.loadString(bundledAssetPath)),
         _client = client;
 
   /// Shared by routing and the map, so the file is loaded once per start.
   static final RadlNaviRegion shared = RadlNaviRegion();
 
   static const fileName = 'radlnavi_region.json';
+
+  /// The published `region.json` at the time of the release, for the first
+  /// start without network. Refresh it when RadlNavi changes its region.
+  static const bundledAssetPath = 'assets/routing/radlnavi_region.json';
 
   /// Every RadlNavi region contains Munich.
   static const LatLng _munich = LatLng(48.137154, 11.576124);

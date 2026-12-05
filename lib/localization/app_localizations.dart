@@ -73,8 +73,8 @@ class AppLocalizations {
       isEnglish ? 'More settings' : 'Weitere Einstellungen';
   String get routingAutomatic => isEnglish ? 'Automatic' : 'Automatisch';
   String get routingAutomaticDescription => isEnglish
-      ? 'RadlNavi (Upper Bavaria) / BRouter (worldwide)'
-      : 'RadlNavi (Oberbayern) / BRouter (weltweit)';
+      ? 'RadlNavi (Bavaria) / BRouter (worldwide)'
+      : 'RadlNavi (Bayern) / BRouter (weltweit)';
   String get routingBRouterEverywhere =>
       isEnglish ? 'BRouter everywhere' : 'BRouter überall';
   String get bRouterProfile => isEnglish ? 'BRouter profile' : 'BRouter Profil';
@@ -96,10 +96,10 @@ class AppLocalizations {
       isEnglish ? 'Start riding - follow route' : 'Losfahren - Route folgen';
   String get routePlanningInfo => isEnglish
       ? 'Standard finds low-stress cycling routes whenever possible. '
-          'Outside Upper Bavaria, or if the routing service is unavailable, '
+          'Outside Bavaria, or if the routing service is unavailable, '
           'the app automatically uses an alternative.'
       : 'Standard sucht möglichst stressarme Fahrradrouten. '
-          'Außerhalb Oberbayerns oder wenn der Routendienst nicht erreichbar '
+          'Außerhalb Bayerns oder wenn der Routendienst nicht erreichbar '
           'ist, verwendet die App automatisch eine Alternative.';
   String get reloadingMap => isEnglish
       ? 'Reloading map and ratings…'

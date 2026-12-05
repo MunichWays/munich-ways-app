@@ -4566,7 +4566,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   void _startRoutingCoverageLoad() {
     if (_routingCoverageLoadStarted) return;
     _routingCoverageLoadStarted = true;
-    // region.json from RadlNavi (Upper Bavaria today, Bavaria after #55).
+    // region.json from RadlNavi (Bavaria since munichways-radlnavi #55).
     final region = RadlNaviRegion.shared;
     _routingRegionSubscription = region.updates.listen(_showRoutingRegion);
     region.featureCollection.then((geoJson) {

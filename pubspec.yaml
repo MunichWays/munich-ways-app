@@ -83,6 +83,7 @@ flutter:
      - assets/radlnetz/happy_bike_level_munich_RV.geojson
      - assets/search/munich_streets.txt
      - assets/routing/oberbayern.json
+     - assets/routing/radlnavi_region.json
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware.

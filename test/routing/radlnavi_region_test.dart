@@ -56,7 +56,9 @@ void main() {
 
   File stored() => File('${directory.path}/${RadlNaviRegion.fileName}');
 
-  test('without a stored region the bundled Upper Bavaria applies', () async {
+  // The tests inject the smaller Upper Bavaria boundary as the bundled one,
+  // so a downloaded Bavaria region is distinguishable.
+  test('without a stored region the bundled boundary applies', () async {
     final offline =
         region(MockClient((_) async => throw const SocketException('offline')));
 
@@ -179,5 +181,34 @@ void main() {
     expect(await online.contains(munich), isTrue);
     expect(await online.contains(nuremberg), isTrue);
     expect(await online.contains(berlin), isFalse);
+  });
+
+  test('the bundled region covers Bavaria for a first start offline', () async {
+    final offline = RadlNaviRegion(
+      url: 'https://radlnavi.example/region.json',
+      directoryProvider: () async => directory,
+      loadBundled: () => File(RadlNaviRegion.bundledAssetPath).readAsString(),
+      client: MockClient((_) async => throw const SocketException('offline')),
+    );
+
+    for (final inside in [
+      munich,
+      nuremberg,
+      const LatLng(48.366, 10.894), // Augsburg
+      const LatLng(49.794, 9.929), // Würzburg
+      const LatLng(50.320, 11.917), // Hof
+      const LatLng(47.564, 10.700), // Füssen
+      const LatLng(48.574, 13.431), // Passau
+    ]) {
+      expect(await offline.contains(inside), isTrue, reason: '$inside');
+    }
+    for (final outside in [
+      berlin,
+      const LatLng(48.401, 9.987), // Ulm
+      const LatLng(47.800, 13.045), // Salzburg
+      const LatLng(50.110, 8.682), // Frankfurt
+    ]) {
+      expect(await offline.contains(outside), isFalse, reason: '$outside');
+    }
   });
 }
