@@ -76,19 +76,19 @@ class RouteAnalysisLeg {
       };
 }
 
-/// Radl-Komfort metadata calculated by the RadlNavi backend.
-///
-/// The app deliberately stores and displays these values without calculating
-/// an index from the route geometry or local rating data.
+/// Radl-Komfort metadata calculated by the RadlNavi backend, or for BRouter
+/// routes coarsely estimated in the app ([estimated], coarse_route_comfort.dart).
 class RouteComfort {
   const RouteComfort({
     required this.index,
     required this.coverage,
     required this.sufficientCoverage,
     required this.distribution,
+    this.estimated = false,
   });
 
   final int? index;
+  final bool estimated;
   final int coverage;
   final bool sufficientCoverage;
   final RouteComfortDistribution distribution;
