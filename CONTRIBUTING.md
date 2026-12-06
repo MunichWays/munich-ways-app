@@ -141,8 +141,13 @@ hands-on phone tests, `profile mode` for performance inspection, or the
 standard debug configuration for development. Each configuration runs
 `Handy: Testbuild vorbereiten` as its `preLaunchTask` and supplies
 `--dart-define-from-file=${workspaceFolder}/.local/test_build_defines.json`
-in `toolArgs`. Preserve the same Geoapify API key in all three local
-configurations. The ignored `.vscode/launch.json` remains machine-local.
+in `toolArgs`. `.vscode/launch.json` is in the repository; open the
+`munich-ways-app` folder itself in VS Code, otherwise its configurations do
+not appear. The Geoapify API key for address search is never committed: set it
+once as the user environment variable `GEOAPIFY_API_KEY` (PowerShell:
+`[Environment]::SetEnvironmentVariable('GEOAPIFY_API_KEY', '<key>', 'User')`).
+The preparation task writes it into the ignored defines file; without it the
+test build runs without address search.
 
 The preparation task invokes `tool/run_local_test_build.ps1 -PrepareOnly`.
 It increments the existing `.local/test_build_number` counter and writes
@@ -157,9 +162,9 @@ After installation, stop the VS Code run, force-stop the app on the phone,
 unplug USB and open the app from its icon for a fresh standalone test.
 Keep app data for normal update tests. When a failure occurs, reconnect and
 collect logs before restarting the app. Release and profile builds normally log
-nothing. For a targeted log ride, add a local launch configuration
-`munich-ways-app (release mode, Logs)` identical to the release configuration
-but with `preLaunchTask` `Handy: Testbuild mit Logs vorbereiten`. That task
+nothing. For a targeted log ride, use the launch configuration
+`munich-ways-app (release mode, Logs)`: the release configuration with
+`preLaunchTask` `Handy: Testbuild mit Logs vorbereiten`. That task
 passes `-DiagnosticLogging`, which writes `DIAGNOSTIC_LOGGING=true` to the
 defines file; the app then writes info, warning and error messages to logcat
 and to one file per app start in

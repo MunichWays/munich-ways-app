@@ -1,0 +1,66 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "munich-ways-app",
+      "request": "launch",
+      "type": "dart",
+      "program": "${workspaceFolder}/lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "toolArgs": [
+        "--dart-define-from-file=${workspaceFolder}/.local/test_build_defines.json"
+      ],
+      "flutterMode": "debug",
+      "preLaunchTask": "Handy: Testbuild vorbereiten"
+    },
+    {
+      "name": "munich-ways-app (profile mode)",
+      "request": "launch",
+      "type": "dart",
+      "program": "${workspaceFolder}/lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "flutterMode": "profile",
+      "preLaunchTask": "Handy: Testbuild vorbereiten",
+      "toolArgs": [
+        "--dart-define-from-file=${workspaceFolder}/.local/test_build_defines.json"
+      ]
+    },
+    {
+      "name": "munich-ways-app (release mode)",
+      "request": "launch",
+      "type": "dart",
+      "program": "${workspaceFolder}/lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "flutterMode": "release",
+      "preLaunchTask": "Handy: Testbuild vorbereiten",
+      "toolArgs": [
+        "--dart-define-from-file=${workspaceFolder}/.local/test_build_defines.json"
+      ]
+    },
+    {
+      "name": "munich-ways-app (release mode, Logs)",
+      "request": "launch",
+      "type": "dart",
+      "program": "${workspaceFolder}/lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "flutterMode": "release",
+      "preLaunchTask": "Handy: Testbuild mit Logs vorbereiten",
+      "toolArgs": [
+        "--dart-define-from-file=${workspaceFolder}/.local/test_build_defines.json"
+      ]
+    },
+    {
+      "name": "Kreuzungspilot Arnulfstraße (release)",
+      "request": "launch",
+      "type": "dart",
+      "program": "${workspaceFolder}/lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "flutterMode": "release",
+      "preLaunchTask": "Handy: Testbuild vorbereiten",
+      "toolArgs": [
+        "--dart-define-from-file=${workspaceFolder}/.local/test_build_defines.json",
+        "--dart-define=BIG_JUNCTION_PILOT=true"
+      ]
+    }
+  ]
+}

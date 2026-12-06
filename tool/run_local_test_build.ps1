@@ -32,6 +32,18 @@ $defineValues = @{ LOCAL_TEST_BUILD = [string]$testBuild }
 if ($DisableBigJunctionGuidance) { $defineValues.BIG_JUNCTION_GUIDANCE = 'false' }
 if ($BigJunctionPilot) { $defineValues.BIG_JUNCTION_GUIDANCE = 'true' }
 if ($DiagnosticLogging) { $defineValues.DIAGNOSTIC_LOGGING = 'true' }
+# Geoapify key for address search: never in the repository. From the
+# environment, else from the user environment variable (read from the
+# registry, so a running VS Code needs no restart after setting it).
+$geoapifyKey = $env:GEOAPIFY_API_KEY
+if (-not $geoapifyKey) {
+    $geoapifyKey = [Environment]::GetEnvironmentVariable('GEOAPIFY_API_KEY', 'User')
+}
+if ($geoapifyKey) {
+    $defineValues.GEOAPIFY_API_KEY = $geoapifyKey
+} else {
+    Write-Warning 'GEOAPIFY_API_KEY fehlt: der Testbuild hat keine Adresssuche.'
+}
 $defines = $defineValues | ConvertTo-Json
 [System.IO.File]::WriteAllText($definesFile, $defines, $utf8WithoutBom)
 [System.IO.File]::WriteAllText($counterFile, [string]$testBuild, $utf8WithoutBom)
@@ -47,9 +59,6 @@ if (-not (Test-Path -LiteralPath $flutter)) {
 }
 
 $runArguments = @("--dart-define-from-file=$definesFile")
-if ($env:GEOAPIFY_API_KEY) {
-    $runArguments += "--dart-define=GEOAPIFY_API_KEY=$($env:GEOAPIFY_API_KEY)"
-}
 $runArguments += $FlutterArguments
 
 Push-Location $workspace
