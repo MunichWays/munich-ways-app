@@ -111,6 +111,11 @@ class MapRouteComfortCard extends StatelessWidget {
     final theme = Theme.of(context);
     final hasIndex = comfort.sufficientCoverage && comfort.index != null;
     final indexText = hasIndex ? '${comfort.index}/100' : '-';
+    final english = context.l10n.isEnglish;
+    final details = [
+      if (!hasIndex) '${comfort.coverage} % ${english ? 'rated' : 'bewertet'}',
+      if (comfort.estimated) english ? 'rough estimate' : 'grob geschätzt',
+    ];
 
     return Material(
       key: const ValueKey('route-comfort-summary'),
@@ -159,16 +164,15 @@ class MapRouteComfortCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (!hasIndex)
+            if (details.isNotEmpty)
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  '${comfort.coverage} % '
-                  '${context.l10n.isEnglish ? 'rated' : 'bewertet'}',
+                  details.join(' · '),
                   style: theme.textTheme.bodySmall,
                 ),
               ),
-            if (!hasIndex) const SizedBox(height: 3),
+            if (details.isNotEmpty) const SizedBox(height: 3),
             RouteComfortDistributionBar(comfort: comfort),
           ],
         ),
@@ -399,6 +403,15 @@ Future<void> showRouteComfortInfoDialog(
                                     ? 'Index 0 to 100: higher means more comfortable. Unrated sections (brown) are excluded. Shown from 70 % rating coverage.'
                                     : 'Index 0 bis 100: höher bedeutet komfortabler. Unbewertete Abschnitte (braun) zählen nicht mit. Anzeige ab 70 % Bewertungsabdeckung.',
                               ),
+                              if (comfort.estimated) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  key: const ValueKey('comfort-estimated-hint'),
+                                  english
+                                      ? 'Rough estimate: the app rates this route by type of way and surface from OpenStreetMap, with the rules of the bike map outside Bavaria. In Bavaria RadlNavi rates more precisely.'
+                                      : 'Grob geschätzt: Die App bewertet diese Route nach Wegart und Oberfläche aus OpenStreetMap, mit den Regeln der Radkarte außerhalb Bayerns. In Bayern bewertet RadlNavi genauer.',
+                                ),
+                              ],
                               if (direct)
                                 TextButton(
                                     style: linkStyle,

@@ -45,6 +45,63 @@ void main() {
     expect(route.supportsVoiceGuidance, isFalse);
   });
 
+  test('estimates the comfort coarsely from the BRouter way tags (#321)',
+      () async {
+    final api = BRouterApi(
+      client: MockClient((_) async => Response(
+            jsonEncode({
+              'features': [
+                {
+                  'properties': {
+                    'track-length': '1000',
+                    'total-time': '240',
+                    'messages': [
+                      ['Longitude', 'Latitude', 'Distance', 'WayTags'],
+                      ['0', '0', '800', 'highway=cycleway surface=asphalt'],
+                      ['0', '0', '200', 'highway=residential surface=sett'],
+                    ],
+                  },
+                  'geometry': {
+                    'coordinates': [
+                      [11.57, 48.14],
+                      [11.58, 48.15],
+                    ],
+                  },
+                },
+              ],
+            }),
+            200,
+          )),
+    );
+
+    final route = await api.route(const [
+      LatLng(48.14, 11.57),
+      LatLng(48.15, 11.58),
+    ]);
+
+    final comfort = route.comfort!;
+    expect(comfort.estimated, isTrue);
+    expect(comfort.index, 94);
+    expect(comfort.coverage, 100);
+    expect(comfort.distribution.green, 80);
+    expect(comfort.distribution.yellow, 20);
+  });
+
+  test('a BRouter route without messages has no comfort', () async {
+    final api = BRouterApi(
+      client: MockClient((_) async => Response(
+            '{"features":[{"properties":{"track-length":1,"total-time":1},'
+            '"geometry":{"coordinates":[[11.57,48.14],[11.58,48.15]]}}]}',
+            200,
+          )),
+    );
+    final route = await api.route(const [
+      LatLng(48.14, 11.57),
+      LatLng(48.15, 11.58),
+    ]);
+    expect(route.comfort, isNull);
+  });
+
   test('throws ApiException for a BRouter error', () async {
     final api = BRouterApi(
       client: MockClient((_) async => Response('section not found', 400)),

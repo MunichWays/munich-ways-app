@@ -2,6 +2,7 @@ import 'package:http/http.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:munich_ways/common/json_body_extension.dart';
 import 'package:munich_ways/common/logger_setup.dart';
+import 'package:munich_ways/routing/coarse_route_comfort.dart';
 import 'package:munich_ways/routing/routing_preferences.dart';
 import 'package:munich_ways/routing/routing_provider.dart';
 
@@ -127,6 +128,7 @@ class BRouterApi implements RoutingProvider {
         maneuvers: supportsVoiceGuidance ? maneuvers : const [],
         supportsVoiceGuidance: supportsVoiceGuidance,
         destinationConnector: destinationConnector,
+        comfort: coarseRouteComfort(properties['messages']),
       );
     } catch (error) {
       throw ApiException('Invalid BRouter response: $error');
