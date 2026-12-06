@@ -43,9 +43,11 @@ class AppThemeController extends ChangeNotifier with WidgetsBindingObserver {
       };
   ThemeMode get themeMode => isDark ? ThemeMode.dark : ThemeMode.light;
 
-  /// While navigating, automatic changes (sunset, system theme, energy saving)
-  /// would recreate the native map mid-ride. They are applied when navigation
-  /// ends. An explicit choice in Settings still applies immediately.
+  /// While navigating, automatic changes (sunset, system theme) would recreate
+  /// the native map mid-ride. They are applied when navigation ends. An
+  /// explicit choice in Settings still applies immediately, and so does
+  /// switching energy saving on: dark saves the energy, which outweighs a
+  /// possibly missed announcement during the map rebuild.
   void holdAutomaticChanges(bool hold) {
     if (hold) {
       _heldIsDark ??= _currentIsDark;
@@ -97,6 +99,9 @@ class AppThemeController extends ChangeNotifier with WidgetsBindingObserver {
   void setEnergySavingEnabled(bool enabled) {
     if (_energySavingEnabled == enabled) return;
     _energySavingEnabled = enabled;
+    // Energy saving on: dark at once, even while navigation holds the theme.
+    // Switching it off keeps the held theme until navigation ends.
+    if (enabled && _heldIsDark != null) _heldIsDark = true;
     notifyListeners();
   }
 
