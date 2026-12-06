@@ -23,6 +23,7 @@
 .settings/
 .vscode/*
 !.vscode/tasks.json
+!.vscode/launch.json
 
 # integration_test screenshot outputs (generated locally / CI)
 integration_test/screenshots/*.png

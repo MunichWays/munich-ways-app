@@ -32,6 +32,8 @@ void main() {
       findsOneWidget,
     );
     expect(tester.getSize(find.bySemanticsLabel('OpenMapTiles')).height, 48);
+    // The cycling map credits the RadlNavi rating tiles (#320).
+    expect(find.bySemanticsLabel('MunichWays Radbewertung'), findsOneWidget);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     await expectLater(tester, meetsGuideline(textContrastGuideline));

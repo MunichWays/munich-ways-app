@@ -208,10 +208,9 @@ void main() {
       expect(controller.isDark, isFalse);
 
       controller.holdAutomaticChanges(true);
-      // Sunset and low battery during the ride would recreate the map.
+      // Sunset during the ride would recreate the map: held.
       hour = 23;
       controller.updateLocation(48.137, 11.575);
-      controller.setEnergySavingEnabled(true);
       expect(controller.isDark, isFalse);
       expect(controller.themeMode, ThemeMode.light);
 
@@ -224,7 +223,6 @@ void main() {
       expect(notifications, 1);
 
       // An explicit choice during navigation applies immediately.
-      controller.setEnergySavingEnabled(false);
       hour = 12;
       controller.updateLocation(48.137, 11.575);
       expect(controller.isDark, isFalse);
@@ -236,6 +234,46 @@ void main() {
       notifications = 0;
       controller.holdAutomaticChanges(false);
       expect(notifications, 0);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  testWidgets('energy saving switches to dark at once during navigation',
+      (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final controller = AppThemeController(
+      store: _MemorySettingsStore(),
+      now: () => DateTime.utc(2026, 6, 21, 12),
+    );
+    try {
+      controller.startAutomaticUpdates();
+      controller.updateLocation(48.137, 11.575);
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+      controller.holdAutomaticChanges(true);
+      expect(controller.isDark, isFalse);
+
+      // Energy saving outranks the navigation hold.
+      controller.setEnergySavingEnabled(true);
+      expect(controller.isDark, isTrue);
+      expect(controller.themeMode, ThemeMode.dark);
+      expect(notifications, 1);
+
+      // Switching it off mid-ride keeps dark until navigation ends.
+      controller.setEnergySavingEnabled(false);
+      expect(controller.isDark, isTrue);
+      notifications = 0;
+      controller.holdAutomaticChanges(false);
+      expect(controller.isDark, isFalse);
+      expect(notifications, 1);
+
+      // Also when the user chose light explicitly.
+      controller.setPreference(AppThemePreference.light);
+      controller.holdAutomaticChanges(true);
+      controller.setEnergySavingEnabled(true);
+      expect(controller.isDark, isTrue);
     } finally {
       controller.dispose();
     }

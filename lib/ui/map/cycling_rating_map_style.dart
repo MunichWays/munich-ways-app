@@ -1,9 +1,36 @@
 import 'dart:convert';
 
-/// Layer ids of the rating lines: green, yellow and dashed red.
+import 'package:munich_ways/ui/map/bavaria_outline.dart';
+
+/// Layer ids of the stage-1 rating lines (outside Bavaria): green, yellow and
+/// dashed red.
 const kCyclingRatingComfortLayerId = 'munichways_cycling_rating_comfort';
 const kCyclingRatingAcceptableLayerId = 'munichways_cycling_rating_acceptable';
 const kCyclingRatingStressLayerId = 'munichways_cycling_rating_stress';
+
+/// RadlNavi rating tiles (#320, RadlNavi #57 stage 2): every street and path in
+/// Bavaria rated with `class:bicycle` or the MunichWays formula, rebuilt
+/// weekly with the routing. Test builds may point to other tiles with
+/// `--dart-define=RADLNAVI_RATING_TILES_URL=…`.
+const kRadlNaviRatingTilesUrl = String.fromEnvironment(
+  'RADLNAVI_RATING_TILES_URL',
+  defaultValue: 'https://storage.googleapis.com/munichways-radlnavi-prod-tiles/'
+      'cycling-rating.pmtiles',
+);
+const kRadlNaviRatingSourceId = 'munichways_rating';
+
+/// RadlNavi page that explains the colours of the cycling map.
+const kRatingFormulaPageUrl = 'https://radlnavi.munichways.de/formel/';
+
+/// Vector layer in the tiles; each line has `rating` 2 (green), 1 (yellow),
+/// -1 (red) or -2 (black: a gap in the network) and `source`.
+const kRadlNaviRatingSourceLayer = 'cycling_rating';
+
+/// Layer ids of the tile lines, drawn in this order (green on top).
+const kRadlNaviRatingGapLayerId = 'munichways_rating_gap';
+const kRadlNaviRatingStressLayerId = 'munichways_rating_stress';
+const kRadlNaviRatingAcceptableLayerId = 'munichways_rating_acceptable';
+const kRadlNaviRatingComfortLayerId = 'munichways_rating_comfort';
 
 /// From this zoom yellow streets are coloured, from [kCyclingRatingStressMinZoom]
 /// red main roads. Zooming out, the cycling network stays longest and the
@@ -14,8 +41,14 @@ const kCyclingRatingStressLayerId = 'munichways_cycling_rating_stress';
 const kCyclingRatingAcceptableMinZoom = 13.0;
 const kCyclingRatingStressMinZoom = 14.0;
 
-/// "Radkarte" (#315, stage 1): rates streets and paths of the OpenMapTiles
-/// data with the MunichWays "Universalformel", as far as these tiles allow.
+/// "Radkarte": in Bavaria the RadlNavi rating tiles (#320, see
+/// [kRadlNaviRatingTilesUrl]), outside the coarse stage 1 (#315) below, as in
+/// RadlNavi (frontend/src/coarseRatingStyle.ts). The tiles keep long stretches
+/// only when zoomed out (black first, green last) and contain every way from
+/// zoom 13; MapLibre scales zoom 14 beyond.
+///
+/// Stage 1 rates streets and paths of the OpenMapTiles data with the
+/// MunichWays "Universalformel", as far as these tiles allow.
 ///
 /// - green: cycle paths, paths open to bicycles, tracks
 /// - yellow: residential, minor and service streets (also Fahrradstraßen)
@@ -56,6 +89,11 @@ String createCyclingRatingMapStyle(String baseStyle, {required bool dark}) {
   final anchor = layers.indexWhere((layer) => layer['id'] == 'building');
   if (anchor < 0) throw const FormatException('Missing building layer');
   final colors = dark ? _darkColors : _lightColors;
+  final sources = style['sources'] as Map<String, dynamic>;
+  sources[kRadlNaviRatingSourceId] = {
+    'type': 'vector',
+    'url': 'pmtiles://$kRadlNaviRatingTilesUrl',
+  };
   layers.insertAll(anchor, [
     _ratingLayer(
       id: kCyclingRatingStressLayerId,
@@ -63,6 +101,7 @@ String createCyclingRatingMapStyle(String baseStyle, {required bool dark}) {
       filter: [
         'all',
         _line,
+        _outsideBavaria,
         _rated,
         ['!', _quiet],
       ],
@@ -76,6 +115,7 @@ String createCyclingRatingMapStyle(String baseStyle, {required bool dark}) {
       filter: [
         'all',
         _line,
+        _outsideBavaria,
         _rated,
         _quiet,
         ['!', _comfortable],
@@ -86,10 +126,29 @@ String createCyclingRatingMapStyle(String baseStyle, {required bool dark}) {
     // Last, so a cycle path is drawn above a street it crosses.
     _ratingLayer(
       id: kCyclingRatingComfortLayerId,
-      filter: ['all', _line, _rated, _comfortable],
+      filter: ['all', _line, _outsideBavaria, _rated, _comfortable],
       color: colors.green,
       opacity: colors.opacity,
     ),
+    for (final (id, rating, color) in [
+      (kRadlNaviRatingGapLayerId, -2, colors.black),
+      (kRadlNaviRatingStressLayerId, -1, colors.red),
+      (kRadlNaviRatingAcceptableLayerId, 1, colors.yellow),
+      (kRadlNaviRatingComfortLayerId, 2, colors.green),
+    ])
+      _ratingLayer(
+        id: id,
+        source: kRadlNaviRatingSourceId,
+        sourceLayer: kRadlNaviRatingSourceLayer,
+        filter: [
+          '==',
+          ['get', 'rating'],
+          rating,
+        ],
+        color: color,
+        opacity: colors.opacity,
+        dashed: rating < 0,
+      ),
   ]);
   style['layers'] = layers;
   return jsonEncode(style);
@@ -97,6 +156,8 @@ String createCyclingRatingMapStyle(String baseStyle, {required bool dark}) {
 
 Map<String, dynamic> _ratingLayer({
   required String id,
+  String source = 'openmaptiles',
+  String sourceLayer = 'transportation',
   double? minZoom,
   required List<Object> filter,
   required Object color,
@@ -106,8 +167,8 @@ Map<String, dynamic> _ratingLayer({
     {
       'id': id,
       'type': 'line',
-      'source': 'openmaptiles',
-      'source-layer': 'transportation',
+      'source': source,
+      'source-layer': sourceLayer,
       if (minZoom != null) 'minzoom': minZoom,
       'filter': filter,
       'layout': {'line-cap': dashed ? 'butt' : 'round', 'line-join': 'round'},
@@ -131,6 +192,12 @@ Map<String, dynamic> _ratingLayer({
         if (dashed) 'line-dasharray': const [2, 1.5],
       },
     };
+
+/// Stage 1 only where the rating tiles do not reach.
+const _outsideBavaria = [
+  '!',
+  ['within', kBavariaOutline],
+];
 
 const _line = [
   'match',
@@ -325,14 +392,19 @@ const _oneWayPath = [
 ];
 
 class _RatingColors {
-  const _RatingColors(this.green, this.yellow, this.red, this.opacity);
+  const _RatingColors(
+      this.green, this.yellow, this.red, this.black, this.opacity);
   final String green;
   final String yellow;
   final String red;
+  final String black;
   final double opacity;
 }
 
 // The MunichWays rating colours (AppColors), yellow slightly darker to read
-// on the light map.
-const _lightColors = _RatingColors('#298a63', '#e6b800', '#f44336', 0.75);
-const _darkColors = _RatingColors('#27f5a5', '#ffd000', '#ff6659', 0.6);
+// on the light map. Black is dark grey as in RadlNavi (pure black dominated
+// the map); at night a light grey, as black would vanish on the dark map.
+const _lightColors =
+    _RatingColors('#298a63', '#e6b800', '#f44336', '#4d4d4d', 0.75);
+const _darkColors =
+    _RatingColors('#27f5a5', '#ffd000', '#ff6659', '#b0b0b0', 0.6);

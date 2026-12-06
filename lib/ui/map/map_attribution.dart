@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:munich_ways/common/logger_setup.dart';
 import 'package:munich_ways/model/map_background.dart';
 import 'package:munich_ways/ui/map/aerial_map_style.dart';
+import 'package:munich_ways/ui/map/cycling_rating_map_style.dart'
+    show kRatingFormulaPageUrl;
 import 'package:url_launcher/url_launcher_string.dart';
 
 class MapAttribution extends StatelessWidget {
@@ -88,6 +90,11 @@ class MapAttribution extends StatelessWidget {
                   Expanded(
                       child: _link(context, 'Bayern-WMTS',
                           'https://geodatenonline.bayern.de/geodatenonline/seiten/wmts_ba'))
+                else if (background == MapBackground.cyclingRating)
+                  // The rating tiles of RadlNavi in Bavaria (#320).
+                  Expanded(
+                      child: _link(context, 'MunichWays Radbewertung',
+                          kRatingFormulaPageUrl))
                 else
                   const Expanded(child: SizedBox.shrink()),
               ])),
