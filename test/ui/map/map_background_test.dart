@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:munich_ways/api/settings_store.dart';
 import 'package:munich_ways/model/map_background.dart';
 import 'package:munich_ways/ui/map/aerial_map_style.dart';
+import 'package:munich_ways/ui/map/bavaria_outline.dart';
 import 'package:munich_ways/ui/map/cycling_rating_map_style.dart';
 import 'package:munich_ways/ui/map/dark_map_style.dart';
 import 'package:munich_ways/ui/map/map_attribution.dart';
@@ -120,16 +121,73 @@ void main() {
           : createCyclingMapStyle(bundledStyle);
       final style = jsonDecode(createCyclingRatingMapStyle(base, dark: dark))
           as Map<String, dynamic>;
-      expect(style['sources'], (jsonDecode(base) as Map)['sources']);
+      // The base sources stay; the RadlNavi rating tiles are added (#320).
+      expect(style['sources'], {
+        ...(jsonDecode(base) as Map)['sources'] as Map,
+        kRadlNaviRatingSourceId: {
+          'type': 'vector',
+          'url': 'pmtiles://https://storage.googleapis.com/'
+              'munichways-radlnavi-prod-tiles/cycling-rating.pmtiles',
+        },
+      });
       final layers = (style['layers'] as List).cast<Map<String, dynamic>>();
       int index(String id) => layers.indexWhere((layer) => layer['id'] == id);
       final stress = layers[index(kCyclingRatingStressLayerId)];
       final acceptable = layers[index(kCyclingRatingAcceptableLayerId)];
       final quiet = layers[index(kCyclingRatingComfortLayerId)];
-      // Green above yellow above red, all below buildings and labels.
-      expect(index(kCyclingRatingStressLayerId), index('building') - 3);
-      expect(index(kCyclingRatingAcceptableLayerId), index('building') - 2);
-      expect(index(kCyclingRatingComfortLayerId), index('building') - 1);
+      // Stage 1 (outside Bavaria), then the tiles: black, red, yellow, green
+      // on top, all below buildings and labels.
+      expect(
+          [
+            kCyclingRatingStressLayerId,
+            kCyclingRatingAcceptableLayerId,
+            kCyclingRatingComfortLayerId,
+            kRadlNaviRatingGapLayerId,
+            kRadlNaviRatingStressLayerId,
+            kRadlNaviRatingAcceptableLayerId,
+            kRadlNaviRatingComfortLayerId,
+          ].map(index),
+          List.generate(7, (i) => index('building') - 7 + i));
+      final tiles = {
+        for (final (id, rating) in [
+          (kRadlNaviRatingGapLayerId, -2),
+          (kRadlNaviRatingStressLayerId, -1),
+          (kRadlNaviRatingAcceptableLayerId, 1),
+          (kRadlNaviRatingComfortLayerId, 2),
+        ])
+          rating: layers[index(id)],
+      };
+      for (final MapEntry(key: rating, value: layer) in tiles.entries) {
+        expect(layer['source'], kRadlNaviRatingSourceId);
+        expect(layer['source-layer'], 'cycling_rating');
+        // The tiles thin out long stretches themselves when zoomed out.
+        expect(layer['minzoom'], isNull);
+        expect(layer['filter'], [
+          '==',
+          ['get', 'rating'],
+          rating,
+        ]);
+        expect(
+            layer['paint']['line-dasharray'], rating < 0 ? isNotNull : isNull);
+        final width = layer['paint']['line-width'] as List;
+        expect(width.sublist(3), [11, 1.2, 14, 2.0, 17, 3.2, 20, 4.5]);
+      }
+      expect(tiles[2]!['paint']['line-color'], dark ? '#27f5a5' : '#298a63');
+      expect(tiles[1]!['paint']['line-color'], dark ? '#ffd000' : '#e6b800');
+      expect(tiles[-1]!['paint']['line-color'], dark ? '#ff6659' : '#f44336');
+      expect(tiles[-2]!['paint']['line-color'], dark ? '#b0b0b0' : '#4d4d4d');
+      // Stage 1 only outside the area of the tiles.
+      final outsideBavaria = jsonEncode([
+        '!',
+        ['within', kBavariaOutline],
+      ]);
+      for (final layer in [quiet, acceptable, stress]) {
+        expect((layer['filter'] as List).map(jsonEncode),
+            contains(outsideBavaria));
+      }
+      final ring = (kBavariaOutline['coordinates'] as List).single as List;
+      expect(ring.first, ring.last);
+      expect(ring, hasLength(358));
       expect(index('bridge_motorway'),
           lessThan(index(kCyclingRatingStressLayerId)));
       // Zooming out, red goes first and green last (no car perspective).
@@ -236,6 +294,8 @@ void main() {
     expect(find.text('Luftbild Bayern'), findsOneWidget);
     expect(model.mapBackground, MapBackground.cyclingRating);
     expect(find.textContaining('Radkarte:'), findsOneWidget);
+    expect(find.textContaining('Lücke im Radnetz'), findsOneWidget);
+    expect(find.text('So rechnet die MunichWays Formel'), findsOneWidget);
     await tester.tap(find.text('OSM'));
     await tester.pumpAndSettle();
     expect(model.mapBackground, MapBackground.osm);
@@ -538,6 +598,8 @@ Object? _evaluate(Object? expression, Map<String, Object> properties) {
     '!=' => _evaluate(args[0], properties) != _evaluate(args[1], properties),
     'get' => properties[args[0]],
     'geometry-type' => 'LineString',
+    // Stage-1 rules are evaluated for a way outside Bavaria.
+    'within' => false,
     'to-string' => '${_evaluate(args[0], properties) ?? ''}',
     'match' => _match(args, properties),
     _ => throw UnsupportedError('${expression.first}'),

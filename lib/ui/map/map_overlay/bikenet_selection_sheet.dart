@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:munich_ways/localization/app_localizations.dart';
 import 'package:munich_ways/model/map_background.dart';
+import 'package:munich_ways/ui/map/cycling_rating_map_style.dart'
+    show kRatingFormulaPageUrl;
 import 'package:munich_ways/ui/map/map_screen_model.dart';
 import 'package:munich_ways/ui/theme.dart';
 import 'package:munich_ways/ui/widgets/bottom_sheet.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 
 Future<void> showMapLayersSheet(
     BuildContext context, MapScreenViewModel model) async {
@@ -90,19 +93,36 @@ class _BikenetSelectionSheetState extends State<BikenetSelectionSheet> {
                 ],
               ),
             ),
-            if (model.mapBackground == MapBackground.cyclingRating)
+            if (model.mapBackground == MapBackground.cyclingRating) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Text(english
                     ? 'Cycling map: green comfortable, yellow acceptable, red '
-                        'stressful (dashed): main roads, also with a cycle '
-                        'track. Estimated automatically from OpenStreetMap; '
-                        'MunichWays ratings take precedence.'
-                    : 'Radkarte: grün gemütlich, gelb akzeptabel, rot stressig '
-                        '(gestrichelt): Hauptstraßen, auch mit Radweg. '
-                        'Automatisch aus OpenStreetMap geschätzt; '
-                        'MunichWays-Bewertungen haben Vorrang.'),
+                        'stressful, dark grey very stressful – a gap in the '
+                        'network (red and grey dashed). In Bavaria rated '
+                        'weekly from OpenStreetMap with the OSM rating level '
+                        'or the MunichWays formula, outside only roughly.'
+                    : 'Radkarte: grün gemütlich, gelb akzeptabel, rot '
+                        'stressig, dunkelgrau sehr stressig – eine Lücke im '
+                        'Radnetz (rot und grau gestrichelt). In Bayern '
+                        'wöchentlich aus OpenStreetMap bewertet, mit dem '
+                        'OSM-Bewertungs-Level oder der MunichWays Formel, '
+                        'außerhalb nur grob.'),
               ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: TextButton(
+                    onPressed: () => launchUrlString(kRatingFormulaPageUrl,
+                        mode: LaunchMode.externalApplication),
+                    child: Text(english
+                        ? 'How the MunichWays formula works (German)'
+                        : 'So rechnet die MunichWays Formel'),
+                  ),
+                ),
+              ),
+            ],
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(english
