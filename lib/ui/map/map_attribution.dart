@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:munich_ways/common/logger_setup.dart';
 import 'package:munich_ways/model/map_background.dart';
 import 'package:munich_ways/ui/map/aerial_map_style.dart';
+import 'package:munich_ways/ui/info/rating_formula_sheet.dart';
 import 'package:munich_ways/ui/map/cycling_rating_map_style.dart'
     show kRatingFormulaPageUrl;
 import 'package:url_launcher/url_launcher_string.dart';
@@ -26,7 +27,8 @@ class MapAttribution extends StatelessWidget {
     }
   }
 
-  Widget _link(BuildContext context, String label, String url) {
+  Widget _link(BuildContext context, String label, String url,
+      {VoidCallback? onPressed}) {
     return Semantics(
       link: true,
       label: label,
@@ -41,7 +43,7 @@ class MapAttribution extends StatelessWidget {
                 decoration: TextDecoration.underline,
               ),
         ),
-        onPressed: () => _launch(url),
+        onPressed: onPressed ?? () => _launch(url),
         child: Text(label, textAlign: TextAlign.center),
       ),
     );
@@ -94,7 +96,8 @@ class MapAttribution extends StatelessWidget {
                   // The rating tiles of RadlNavi in Bavaria (#320).
                   Expanded(
                       child: _link(context, 'MunichWays Radbewertung',
-                          kRatingFormulaPageUrl))
+                          kRatingFormulaPageUrl,
+                          onPressed: () => showRatingFormulaSheet(context)))
                 else
                   const Expanded(child: SizedBox.shrink()),
               ])),

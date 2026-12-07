@@ -2,10 +2,11 @@ git switch master
 git pull
 
 -------------------------------------------------------------------
-Test 04.12.2026: 3.2.4+102
+Test 06.12.2026: 3.2.4+105
 -------------------------------------------------------------------
-- b105: Kartenlayout MunichWays weltweit #315
-- b104: Routing ganz Bayern
+- b106: Komfortindex berücksichtigt auch Formelbewertung
+- b105: Kartenlayout MunichWays weltweit #315 #320
+- b104: Routing ganz Bayern (RadlNavi #55)
 - b99-103: Stabilisierung, Versions upgrades, Abbiegung verpasst, Ansagen Feintuning, Warnung bei GPS-Position ungenau
 -------------------------------------------------------------------
 Produktion 23.11.2026: 3.2.3+98

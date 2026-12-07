@@ -1,12 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:munich_ways/localization/app_localizations.dart';
 import 'package:munich_ways/model/map_background.dart';
-import 'package:munich_ways/ui/map/cycling_rating_map_style.dart'
-    show kRatingFormulaPageUrl;
+import 'package:munich_ways/ui/info/rating_formula_sheet.dart';
 import 'package:munich_ways/ui/map/map_screen_model.dart';
 import 'package:munich_ways/ui/theme.dart';
 import 'package:munich_ways/ui/widgets/bottom_sheet.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
 Future<void> showMapLayersSheet(
     BuildContext context, MapScreenViewModel model) async {
@@ -114,10 +112,9 @@ class _BikenetSelectionSheetState extends State<BikenetSelectionSheet> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: TextButton(
-                    onPressed: () => launchUrlString(kRatingFormulaPageUrl,
-                        mode: LaunchMode.externalApplication),
+                    onPressed: () => showRatingFormulaSheet(context),
                     child: Text(english
-                        ? 'How the MunichWays formula works (German)'
+                        ? 'How the MunichWays formula works'
                         : 'So rechnet die MunichWays Formel'),
                   ),
                 ),
