@@ -1,12 +1,34 @@
 # Changelog
 
-## 3.1.13+52 - 2026-08-03
-* Added saved destinations and improved place search and route planning guidance.
-* Improved voice guidance, maneuver instructions, and the visual connection between routes and their destinations.
-* Added a bundled cycling-network fallback so ratings remain available when the full network cannot be downloaded at startup.
-* Added retry feedback when the initial cycling-network download fails.
-* Improved Android map startup, location handling, and behavior when returning to the app.
-* Improved accessibility labels and touch targets for important map and route controls.
+## 3.3.0+107 - December 2026
+Highlight: the new worldwide cycling map ("Radkarte").
+* Every street and path rated green, yellow, red or black. In Bavaria rated weekly from OpenStreetMap with the OSM rating level (`class:bicycle`) or the MunichWays formula, elsewhere roughly by street type (#315, #320).
+* Details for every rated way: why it has its colour, route here, link to the way in OpenStreetMap; the formula page opens inside the app, in German or English (#324).
+* Routing across all of Bavaria; the comfort index also uses the formula ratings, with a rough estimate for BRouter routes (#321).
+* Automatic appearance follows sunrise and sunset only (#324).
+* Stability: warning on poor GPS accuracy, missed turns, fine-tuned announcements.
+
+## 3.2.3+98 - 2026-11-23
+* Clear announcements and hints at large junctions (#305), announcements after tunnels, faster rerouting.
+* Route mode "Entdeckertour" (#299) and hidden gems on the map (#268).
+* Aerial view and more map views (#281); hints at the top of the screen (#290).
+
+## 3.2.0 - 3.2.1+87 - October 2026
+* Import routes from RadlNavi and komoot by link or QR code: plan on the PC, ride with the app (#168, #265); GPX import with up to 50 stops (#288).
+* Better voice guidance: start announcements, street names, U-turn after leaving the route (#262, #273, #278).
+* Light 3D view while navigating (#276) and arrival time (#275).
+* Tips on first start, welcome and safety notice, favourite places (#144, #209, #217).
+
+## 3.1.14 - 3.1.23+71 - August to October 2026
+* Routing with the new MunichWays RadlNavi, BRouter as fallback with announcements (#200-#204, #233).
+* Automatic rerouting, pause, more precise announcements (#171, #235, #240).
+* Comfort index for routes (#211), energy saving mode (#212), dark mode at night (#191).
+* Move start and destination on the map, routes with stops (#181); voice guidance in the background on iOS (#242).
+
+## 3.1.5 - 3.1.13+52 - July to August 2026
+* Voice guidance, also with the phone in standby; worldwide routing with BRouter.
+* Routes with another start and stops, saved destinations, improved place search.
+* Bundled cycling network as fallback, faster Android map start, better accessibility.
 
 ## 3.0.0+31
 * Migrated the map stack from `flutter_map` to MapLibre and removed legacy map code paths.

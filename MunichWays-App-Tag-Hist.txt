@@ -2,8 +2,9 @@ git switch master
 git pull
 
 -------------------------------------------------------------------
-Test 06.12.2026: 3.2.4+105
+Test 10.12.2026: 3.3.0+107 – Highlight: neue weltweite Radkarte
 -------------------------------------------------------------------
+- b107: Details zu allen Wegen der Radkarte (Warum diese Farbe?, Route hierhin, OSM-Link), Formelseite in der App (de/en), Auto-Darstellung nur nach der Sonne #324
 - b106: Komfortindex berücksichtigt auch Formelbewertung
 - b105: Kartenlayout MunichWays weltweit #315 #320
 - b104: Routing ganz Bayern (RadlNavi #55)
