@@ -63,7 +63,7 @@ void main() {
     MapLongPressAction? selected;
     await tester.pumpWidget(
       _Harness(
-        hasPoiDetails: true,
+        hasOtherDetails: true,
         onSelected: (value) => selected = value,
       ),
     );
@@ -103,14 +103,14 @@ class _Harness extends StatelessWidget {
     this.details,
     this.canAddWaypoint = false,
     this.canMoveStart = false,
-    this.hasPoiDetails = false,
+    this.hasOtherDetails = false,
     required this.onSelected,
   });
 
   final StreetDetails? details;
   final bool canAddWaypoint;
   final bool canMoveStart;
-  final bool hasPoiDetails;
+  final bool hasOtherDetails;
   final ValueChanged<MapLongPressAction?> onSelected;
 
   @override
@@ -131,7 +131,7 @@ class _Harness extends StatelessWidget {
                 anchor: const Offset(200, 200),
                 overlaySize: const Size(400, 600),
                 streetDetails: details,
-                hasPoiDetails: hasPoiDetails,
+                hasOtherDetails: hasOtherDetails,
                 canAddWaypoint: canAddWaypoint,
                 canMoveStart: canMoveStart,
               ),

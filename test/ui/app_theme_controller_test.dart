@@ -20,11 +20,11 @@ void main() {
           await controller.load();
           controller.startAutomaticUpdates();
 
-          // Before GPS, follow the system; the first fix must never turn a
-          // system-dark app light, even in daylight.
-          expect(controller.isDark, brightness == Brightness.dark);
+          // Only the sun decides (#324): before GPS with Munich's times, then
+          // with the position. The phone's dark theme does not count.
+          final expectedDark = hour == 0;
+          expect(controller.isDark, expectedDark);
           controller.updateLocation(48.137, 11.575);
-          final expectedDark = brightness == Brightness.dark || hour == 0;
           expect(controller.isDark, expectedDark);
           expect(controller.themeMode,
               expectedDark ? ThemeMode.dark : ThemeMode.light);
@@ -36,14 +36,39 @@ void main() {
     }
   }
 
+  testWidgets('a dark phone on a December morning stays light (#324)',
+      (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    // 08:45 in Munich (UTC+1): sunrise was at about 07:50.
+    var now = DateTime.utc(2026, 12, 7, 7, 45);
+    final store = _MemorySettingsStore();
+    final controller = AppThemeController(store: store, now: () => now);
+    try {
+      controller.startAutomaticUpdates();
+      controller.setPreference(AppThemePreference.light);
+      controller.updateLocation(48.137, 11.575);
+      controller.setPreference(AppThemePreference.automatic);
+      expect(controller.isDark, isFalse);
+
+      // 07:40 in Munich, before sunrise: dark.
+      now = DateTime.utc(2026, 12, 7, 6, 40);
+      controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(controller.isDark, isTrue);
+    } finally {
+      controller.dispose();
+    }
+  });
+
   testWidgets(
-      'system changes update the rendered theme and recover in daylight',
+      'system theme changes leave the rendered theme alone, the sun updates it',
       (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    var now = DateTime.utc(2026, 6, 21, 12);
     final controller = AppThemeController(
       store: _MemorySettingsStore(),
-      now: () => DateTime.utc(2026, 6, 21, 12),
+      now: () => now,
     );
     try {
       controller.startAutomaticUpdates();
@@ -66,20 +91,22 @@ void main() {
       ));
       expect(Theme.of(themeContext).brightness, Brightness.light);
 
+      // A dark phone theme must not reload the map in daylight.
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       await tester.pumpAndSettle();
-      expect(Theme.of(themeContext).brightness, Brightness.dark);
-      expect(notifications, 1);
+      expect(Theme.of(themeContext).brightness, Brightness.light);
+      expect(notifications, 0);
 
       // Repeated fixes/callbacks must not reload the map for an unchanged theme.
       controller.updateLocation(48.138, 11.576);
       controller.didChangePlatformBrightness();
-      expect(notifications, 1);
+      expect(notifications, 0);
 
-      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      now = DateTime.utc(2026, 6, 22);
+      await tester.pump(const Duration(minutes: 5));
       await tester.pumpAndSettle();
-      expect(Theme.of(themeContext).brightness, Brightness.light);
-      expect(notifications, 2);
+      expect(Theme.of(themeContext).brightness, Brightness.dark);
+      expect(notifications, 1);
     } finally {
       controller.dispose();
     }
@@ -107,7 +134,7 @@ void main() {
     }
   });
 
-  testWidgets('timer and resume retain daylight updates and system precedence',
+  testWidgets('timer and resume follow the sun, not the system theme',
       (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
@@ -137,10 +164,12 @@ void main() {
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       now = DateTime.utc(2026, 6, 23);
       await tester.pump(const Duration(minutes: 5));
-      now = DateTime.utc(2026, 6, 23, 12);
-      controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
       expect(controller.themeMode, ThemeMode.dark);
       expect(notifications, 3);
+      now = DateTime.utc(2026, 6, 23, 12);
+      controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(controller.themeMode, ThemeMode.light);
+      expect(notifications, 4);
     } finally {
       controller.dispose();
     }
@@ -182,7 +211,7 @@ void main() {
       controller.setEnergySavingEnabled(true);
       tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       controller.setEnergySavingEnabled(false);
-      expect(controller.isDark, isTrue);
+      expect(controller.isDark, isFalse);
       expect(controller.preference, AppThemePreference.automatic);
       expect(store.savedModes, ['light', 'dark', 'automatic']);
     } finally {

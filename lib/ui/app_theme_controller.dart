@@ -13,12 +13,17 @@ class AppThemeController extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
   }
 
+  /// Munich: until the map has a position, automatic appearance uses the
+  /// sunrise and sunset here. Within Bavaria this is off by minutes only.
+  static const fallbackLatitude = 48.137;
+  static const fallbackLongitude = 11.575;
+
   final SettingsStore _store;
   final DateTime Function() _now;
   Timer? _timer;
   bool? _lastAutomaticIsDark;
-  double? _latitude;
-  double? _longitude;
+  double _latitude = fallbackLatitude;
+  double _longitude = fallbackLongitude;
   AppThemePreference _preference = AppThemePreference.automatic;
   bool _energySavingEnabled = false;
 
@@ -29,21 +34,20 @@ class AppThemeController extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isDark => _heldIsDark ?? _currentIsDark;
 
+  /// Automatic follows only the sun, not the phone's dark theme: a phone kept
+  /// dark (or darkened by its battery saver) would otherwise turn Auto dark in
+  /// broad daylight (#324). Who wants dark all day chooses Dark.
   bool get _currentIsDark =>
       _energySavingEnabled ||
       switch (_preference) {
         AppThemePreference.light => false,
         AppThemePreference.dark => true,
         AppThemePreference.automatic =>
-          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
-                  Brightness.dark ||
-              (_latitude != null &&
-                  _longitude != null &&
-                  !_isDaylightAt(_now(), _latitude!, _longitude!)),
+          !_isDaylightAt(_now(), _latitude, _longitude),
       };
   ThemeMode get themeMode => isDark ? ThemeMode.dark : ThemeMode.light;
 
-  /// While navigating, automatic changes (sunset, system theme) would recreate
+  /// While navigating, automatic changes (sunrise, sunset) would recreate
   /// the native map mid-ride. They are applied when navigation ends. An
   /// explicit choice in Settings still applies immediately, and so does
   /// switching energy saving on: dark saves the energy, which outweighs a
@@ -107,15 +111,10 @@ class AppThemeController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Uses a position already obtained by the map/navigation flow. This method
   /// never requests location permission itself; without a position, automatic
-  /// appearance follows the operating-system theme.
+  /// appearance uses [fallbackLatitude] and [fallbackLongitude].
   void updateLocation(double latitude, double longitude) {
     _latitude = latitude;
     _longitude = longitude;
-    _refreshAutomaticTheme();
-  }
-
-  @override
-  void didChangePlatformBrightness() {
     _refreshAutomaticTheme();
   }
 

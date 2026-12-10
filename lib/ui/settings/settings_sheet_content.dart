@@ -254,8 +254,8 @@ class _AppearanceMenuItem extends StatelessWidget {
                         ? 'Automatic appearance'
                         : 'Automatische Darstellung'),
                     content: Text(strings.isEnglish
-                        ? 'Auto uses dark mode when your phone is set to dark or after sunset at your current location. Without a location, it follows the system setting.'
-                        : 'Auto verwendet den Dunkelmodus, wenn dein Handy auf dunkel eingestellt ist oder am aktuellen Standort die Sonne untergegangen ist. Ohne Standort folgt die Darstellung der Systemeinstellung.'),
+                        ? 'Auto uses dark mode between sunset and sunrise at your current location, regardless of your phone\'s dark theme. Without a location, it uses the times for Munich.'
+                        : 'Auto verwendet den Dunkelmodus zwischen Sonnenuntergang und Sonnenaufgang am aktuellen Standort, unabhängig vom dunklen Design des Handys. Ohne Standort gelten die Zeiten für München.'),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.of(context).pop(),

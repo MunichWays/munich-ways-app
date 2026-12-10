@@ -1,4 +1,6 @@
 import 'package:munich_ways/ui/street_details/street_details_sheet.dart';
+import 'package:munich_ways/ui/street_details/rated_way_details_sheet.dart';
+import 'package:munich_ways/model/rated_way.dart';
 import 'package:munich_ways/model/gpx_import_exception.dart';
 import 'package:munich_ways/api/route_transfer_io.dart';
 import 'package:munich_ways/model/route_transfer.dart';
@@ -3856,13 +3858,17 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
     final details = await _streetDetailsAt(screenPoint);
     final poiDetails = await _poiDetailsAt(screenPoint);
+    // Every other way the Radkarte colours has details too (#324).
+    final ratedWay = details == null && poiDetails == null
+        ? await _ratedWayAt(screenPoint, position)
+        : null;
     final endpoint = await _routeEndpointAt(model, screenPoint);
     if (!mounted) return;
     final action = await _showLongPressActions(
       model,
       screenPoint,
       details,
-      poiDetails,
+      poiDetails != null || ratedWay != null,
       endpoint,
     );
     if (!mounted || action == null) return;
@@ -3873,6 +3879,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           _showPoiDetails(model, poiDetails, position);
         } else if (details != null) {
           model.onTap(details);
+        } else if (ratedWay != null) {
+          _showRatedWayDetails(model, ratedWay, position);
         }
         return;
       case MapLongPressAction.startRoute:
@@ -3934,7 +3942,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     MapScreenViewModel model,
     Point<double> screenPoint,
     StreetDetails? details,
-    PoiDetails? poiDetails,
+    bool hasOtherDetails,
     _RouteEndpointMove? endpoint,
   ) async {
     if (!mounted) return null;
@@ -3956,7 +3964,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       anchor: overlayPoint,
       overlaySize: overlay.size,
       streetDetails: details,
-      hasPoiDetails: poiDetails != null,
+      hasOtherDetails: hasOtherDetails,
       canAddWaypoint: !model.navigationStarted &&
           model.route.state != MapRouteState.NO_ROUTE &&
           model.destination != null,
@@ -4069,6 +4077,73 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
       );
     }
     return null;
+  }
+
+  /// Rating lines are thin: a finger-sized box around the press, nearest line.
+  static const _kRatedWayHitRadius = 12.0;
+
+  Future<RatedWay?> _ratedWayAt(
+    Point<double> screenPoint,
+    latlong2.LatLng position,
+  ) async {
+    final controller = _mapController;
+    if (controller == null ||
+        _renderedMapBackground != MapBackground.cyclingRating) {
+      return null;
+    }
+    try {
+      final features = await controller.queryRenderedFeaturesInRect(
+        Rect.fromCenter(
+          center: Offset(screenPoint.x, screenPoint.y),
+          width: 2 * _kRatedWayHitRadius,
+          height: 2 * _kRatedWayHitRadius,
+        ),
+        const [
+          kRadlNaviRatingComfortLayerId,
+          kRadlNaviRatingAcceptableLayerId,
+          kRadlNaviRatingStressLayerId,
+          kRadlNaviRatingGapLayerId,
+          kCyclingRatingComfortLayerId,
+          kCyclingRatingAcceptableLayerId,
+          kCyclingRatingStressLayerId,
+        ],
+        null,
+      );
+      final nearest =
+          nearestLineFeature(features, position.latitude, position.longitude);
+      return nearest == null ? null : RatedWay.fromFeature(nearest);
+    } catch (error, stackTrace) {
+      log.d(
+        'Querying a long-pressed rated way failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  void _showRatedWayDetails(
+    MapScreenViewModel model,
+    RatedWay way,
+    latlong2.LatLng position,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (sheetContext) => RatedWayDetailsSheet(
+        way: way,
+        // The pressed point on the way, as "Route hierhin" in the menu.
+        onRouteHere: () {
+          Navigator.pop(sheetContext);
+          unawaited(
+            model.setDestinationAndCalculateRoute(Place(null, position)),
+          );
+        },
+      ),
+    );
   }
 
   void _showPoiDetails(

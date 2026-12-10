@@ -22,6 +22,14 @@ const kRadlNaviRatingSourceId = 'munichways_rating';
 /// RadlNavi page that explains the colours of the cycling map.
 const kRatingFormulaPageUrl = 'https://radlnavi.munichways.de/formel/';
 
+/// Its English version, with the same section anchors.
+const kRatingFormulaPageUrlEnglish =
+    'https://radlnavi.munichways.de/formel/en/';
+
+/// The formula page in the app language.
+String ratingFormulaPageUrl({required bool english}) =>
+    english ? kRatingFormulaPageUrlEnglish : kRatingFormulaPageUrl;
+
 /// Vector layer in the tiles; each line has `rating` 2 (green), 1 (yellow),
 /// -1 (red) or -2 (black: a gap in the network) and `source`.
 const kRadlNaviRatingSourceLayer = 'cycling_rating';
@@ -408,3 +416,16 @@ const _lightColors =
     _RatingColors('#298a63', '#e6b800', '#f44336', '#4d4d4d', 0.75);
 const _darkColors =
     _RatingColors('#27f5a5', '#ffd000', '#ff6659', '#b0b0b0', 0.6);
+
+/// The colour a rating (2, 1, -1, -2) has on the Radkarte, as ARGB, so the
+/// details of a way show the same colour as its line.
+int cyclingRatingColorValue(int rating, {required bool dark}) {
+  final colors = dark ? _darkColors : _lightColors;
+  final hex = switch (rating) {
+    2 => colors.green,
+    1 => colors.yellow,
+    -1 => colors.red,
+    _ => colors.black,
+  };
+  return 0xFF000000 | int.parse(hex.substring(1), radix: 16);
+}
