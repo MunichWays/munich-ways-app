@@ -95,12 +95,12 @@ class AppLocalizations {
   String get navigationStartGuidance =>
       isEnglish ? 'Start riding - follow route' : 'Losfahren - Route folgen';
   String get routePlanningInfo => isEnglish
-      ? 'Standard finds low-stress cycling routes whenever possible. '
-          'Outside Bavaria, or if the routing service is unavailable, '
-          'the app automatically uses an alternative.'
-      : 'Standard sucht möglichst stressarme Fahrradrouten. '
-          'Außerhalb Bayerns oder wenn der Routendienst nicht erreichbar '
-          'ist, verwendet die App automatisch eine Alternative.';
+      ? 'Standard finds low-stress cycling routes whenever possible: '
+          'in Bavaria with RadlNavi, worldwide with BRouter. If RadlNavi '
+          'cannot be reached, BRouter takes over automatically.'
+      : 'Standard sucht möglichst stressarme Fahrradrouten: in Bayern mit '
+          'RadlNavi, weltweit mit BRouter. Ist RadlNavi nicht erreichbar, '
+          'übernimmt BRouter automatisch.';
   String get reloadingMap => isEnglish
       ? 'Reloading map and ratings…'
       : 'Karte und Bewertungen werden neu geladen …';

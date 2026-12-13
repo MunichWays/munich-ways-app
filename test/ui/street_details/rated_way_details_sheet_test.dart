@@ -55,7 +55,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('outside Bavaria: coarse rating without OSM link',
+  testWidgets('outside Bavaria: rating by type of way, no OSM link',
       (tester) async {
     await tester.pumpWidget(_app(const RatedWay(
       rating: -1,
@@ -64,11 +64,14 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    expect(find.text('Rot · grob geschätzt'), findsOneWidget);
-    expect(find.textContaining('Ausgangswert: Hauptstraße'), findsOneWidget);
-    expect(find.text('Grobe Einstufung außerhalb Bayerns'), findsOneWidget);
+    expect(find.text('Rot · nach Art des Wegs'), findsOneWidget);
+    expect(find.textContaining('Ausgangswert: Haupt- oder Durchgangsstraße'),
+        findsOneWidget);
+    expect(
+        find.text('So färbt die Radkarte nach Art des Wegs'), findsOneWidget);
     expect(find.textContaining('OpenStreetMap ansehen'), findsNothing);
-    expect(find.textContaining('nur nach Straßentyp'), findsOneWidget);
+    expect(
+        find.textContaining('nach seiner Art und Oberfläche'), findsOneWidget);
   });
 
   testWidgets('tiles without a reason still show colour and links',

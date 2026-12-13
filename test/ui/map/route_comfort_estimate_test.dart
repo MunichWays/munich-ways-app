@@ -19,11 +19,11 @@ Future<void> _pump(WidgetTester tester, RouteComfort comfort) =>
     ));
 
 void main() {
-  testWidgets('a coarse BRouter index says it is a rough estimate',
+  testWidgets('a coarse BRouter index says it rates by type of way',
       (tester) async {
     await _pump(tester, _comfort(estimated: true));
     expect(find.text('74/100'), findsOneWidget);
-    expect(find.text('grob geschätzt'), findsOneWidget);
+    expect(find.text('nach Art der Wege'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.info_outline));
     await tester.pumpAndSettle();
@@ -33,12 +33,12 @@ void main() {
 
   testWidgets('without index the coverage comes first', (tester) async {
     await _pump(tester, _comfort(estimated: true, index: null));
-    expect(find.text('55 % bewertet · grob geschätzt'), findsOneWidget);
+    expect(find.text('55 % bewertet · nach Art der Wege'), findsOneWidget);
   });
 
   testWidgets('the RadlNavi index shows no estimate hint', (tester) async {
     await _pump(tester, _comfort(estimated: false));
-    expect(find.textContaining('grob geschätzt'), findsNothing);
+    expect(find.textContaining('nach Art der Wege'), findsNothing);
 
     await tester.tap(find.byIcon(Icons.info_outline));
     await tester.pumpAndSettle();

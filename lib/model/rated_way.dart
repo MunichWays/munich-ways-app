@@ -8,7 +8,8 @@ enum RatedWaySource {
   /// The MunichWays formula (RadlNavi rating tiles, Bavaria).
   formula,
 
-  /// The coarse stage-1 rating by street type outside Bavaria (#315).
+  /// The worldwide rating by type of way and surface, where neither of the
+  /// above exists, i.e. outside Bavaria (#315).
   coarse,
 }
 
@@ -176,7 +177,7 @@ String ratingSourceLabel(RatedWaySource source, {required bool english}) =>
         english ? 'OSM rating level' : 'OSM-Bewertungs-Level',
       RatedWaySource.formula =>
         english ? 'MunichWays formula' : 'MunichWays Formel',
-      RatedWaySource.coarse => english ? 'rough estimate' : 'grob geschätzt',
+      RatedWaySource.coarse => english ? 'by type of way' : 'nach Art des Wegs',
     };
 
 String ratingStepLabel(int steps, {required bool english}) {
@@ -297,12 +298,11 @@ class _ReasonTexts {
           english ? 'Cycle path' : 'Radweg',
         'path' =>
           english ? 'Path without motor traffic' : 'Weg ohne Autoverkehr',
-        'track' => _label(_highway, 'track'),
-        'minor' => english ? 'Minor street' : 'Nebenstraße',
+        'track' => english ? 'Farm or forest track' : 'Feld- oder Waldweg',
+        'minor' =>
+          english ? 'Residential or minor street' : 'Wohn- oder Nebenstraße',
         'service' => _label(_highway, 'service'),
-        _ => english
-            ? 'Main road (cycle paths beside it are not known here)'
-            : 'Hauptstraße (ob es einen Radweg gibt, ist hier nicht bekannt)',
+        _ => english ? 'Main or through road' : 'Haupt- oder Durchgangsstraße',
       };
 
   String step(String label) {
