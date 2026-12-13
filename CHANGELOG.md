@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.3.1+108 - December 2026
+* Worldwide cycling map described by what it shows: colours by type of way (cycle paths, residential streets, main roads) instead of "rough estimate", in the way details, the map menu and the comfort index (#327).
+
 ## 3.3.0+107 - December 2026
 Highlight: the new worldwide cycling map ("Radkarte").
 * Every street and path rated green, yellow, red or black. In Bavaria rated weekly from OpenStreetMap with the OSM rating level (`class:bicycle`) or the MunichWays formula, elsewhere roughly by street type (#315, #320).

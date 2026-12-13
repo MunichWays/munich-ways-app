@@ -99,13 +99,13 @@ class _BikenetSelectionSheetState extends State<BikenetSelectionSheet> {
                         'stressful, dark grey very stressful – a gap in the '
                         'network (red and grey dashed). In Bavaria rated '
                         'weekly from OpenStreetMap with the OSM rating level '
-                        'or the MunichWays formula, outside only roughly.'
+                        'or the MunichWays formula, worldwide by type of way.'
                     : 'Radkarte: grün gemütlich, gelb akzeptabel, rot '
                         'stressig, dunkelgrau sehr stressig – eine Lücke im '
                         'Radnetz (rot und grau gestrichelt). In Bayern '
                         'wöchentlich aus OpenStreetMap bewertet, mit dem '
                         'OSM-Bewertungs-Level oder der MunichWays Formel, '
-                        'außerhalb nur grob.'),
+                        'weltweit nach der Art des Wegs.'),
               ),
               Align(
                 alignment: AlignmentDirectional.centerStart,

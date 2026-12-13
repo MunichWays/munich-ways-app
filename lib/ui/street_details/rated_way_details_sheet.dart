@@ -42,14 +42,16 @@ class RatedWayDetailsSheet extends StatelessWidget {
       RatedWaySource.coarse => (
           'ausserhalb',
           english
-              ? 'Rough rating outside Bavaria'
-              : 'Grobe Einstufung außerhalb Bayerns',
+              ? 'How the map colours by type of way'
+              : 'So färbt die Radkarte nach Art des Wegs',
         ),
     };
     final note = way.source == RatedWaySource.coarse
         ? (english
-            ? 'Outside Bavaria the map only rates by street type.'
-            : 'Außerhalb Bayerns bewertet die Karte nur nach Straßentyp.')
+            ? 'Worldwide the map colours every way by its type and surface '
+                'from OpenStreetMap.'
+            : 'Weltweit färbt die Radkarte jeden Weg nach seiner Art und '
+                'Oberfläche aus OpenStreetMap.')
         : (english
             ? 'Something wrong? Corrections in OpenStreetMap appear here '
                 'after the weekly update.'

@@ -114,7 +114,7 @@ void main() {
     expect(RatedWay.fromFeature({'id': 1}), isNull);
   });
 
-  test('rates stage-1 features outside Bavaria by street type', () {
+  test('rates stage-1 features outside Bavaria by type of way', () {
     RatedWay coarse(Map<String, Object> properties) =>
         RatedWay.fromFeature({'properties': properties})!;
     List<String> lines(RatedWay way) => explainRatedWay(way, english: false)!
@@ -133,7 +133,7 @@ void main() {
     final unpavedTrack = coarse({'class': 'track', 'surface': 'unpaved'});
     expect(unpavedTrack.rating, 1);
     expect(lines(unpavedTrack), [
-      'Ausgangswert: Wirtschaftsweg – Grün',
+      'Ausgangswert: Feld- oder Waldweg – Grün',
       'Oberfläche: unbefestigt → eine Stufe schlechter',
     ]);
 
@@ -143,8 +143,7 @@ void main() {
     final mainRoad = coarse({'class': 'primary', 'surface': 'unpaved'});
     expect(mainRoad.rating, -1);
     expect(lines(mainRoad), [
-      'Ausgangswert: Hauptstraße (ob es einen Radweg gibt, ist hier nicht '
-          'bekannt) – Rot',
+      'Ausgangswert: Haupt- oder Durchgangsstraße – Rot',
     ]);
 
     expect(

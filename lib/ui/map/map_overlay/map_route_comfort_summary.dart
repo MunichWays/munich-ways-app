@@ -114,7 +114,7 @@ class MapRouteComfortCard extends StatelessWidget {
     final english = context.l10n.isEnglish;
     final details = [
       if (!hasIndex) '${comfort.coverage} % ${english ? 'rated' : 'bewertet'}',
-      if (comfort.estimated) english ? 'rough estimate' : 'grob geschätzt',
+      if (comfort.estimated) english ? 'by type of way' : 'nach Art der Wege',
     ];
 
     return Material(
@@ -408,8 +408,8 @@ Future<void> showRouteComfortInfoDialog(
                                 Text(
                                   key: const ValueKey('comfort-estimated-hint'),
                                   english
-                                      ? 'Rough estimate: the app rates this route by type of way and surface from OpenStreetMap, with the rules of the bike map outside Bavaria. In Bavaria RadlNavi rates more precisely.'
-                                      : 'Grob geschätzt: Die App bewertet diese Route nach Wegart und Oberfläche aus OpenStreetMap, mit den Regeln der Radkarte außerhalb Bayerns. In Bayern bewertet RadlNavi genauer.',
+                                      ? 'By type of way: the app rates this route by type and surface of its ways from OpenStreetMap, with the same rules as the cycling map – worldwide. In Bavaria RadlNavi also uses smoothness, width and further details.'
+                                      : 'Nach Art der Wege: Die App bewertet diese Route nach Art und Oberfläche der Wege aus OpenStreetMap, mit denselben Regeln wie die Radkarte – weltweit. In Bayern rechnet RadlNavi zusätzlich mit Ebenheit, Breite und weiteren Details.',
                                 ),
                               ],
                               if (direct)
