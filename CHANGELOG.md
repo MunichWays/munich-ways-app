@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.3.1+109 - December 2026
+* iOS: fixed the crash on launch with apps built for iOS 27 by adopting the scene lifecycle; opening GPX files with "Open in MunichWays" moved along with it (#329).
+
 ## 3.3.1+108 - December 2026
 * Worldwide cycling map described by what it shows: colours by type of way (cycle paths, residential streets, main roads) instead of "rough estimate", in the way details, the map menu and the comfort index (#327).
 
