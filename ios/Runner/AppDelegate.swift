@@ -1,33 +1,32 @@
 import UIKit
 import Flutter
 
+// UIScene lifecycle (#329): builds with the iOS 27 SDK crash on launch without it.
+// The window and its FlutterViewController belong to the scene (SceneDelegate), so
+// plugins and the route channel are set up on the implicit engine instead of
+// window?.rootViewController, which is nil here.
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var routeChannel: FlutterMethodChannel?
   private var pendingRoute: Any?
   private var routeClientReady = false
 
-  override func application(
-    _ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
-  ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
-    if let controller = window?.rootViewController as? FlutterViewController {
-      routeChannel = FlutterMethodChannel(name: "com.munichways/route_transfer", binaryMessenger: controller.binaryMessenger)
-      routeChannel?.setMethodCallHandler { [weak self] call, result in
-        guard call.method == "initialGpx" else { result(FlutterMethodNotImplemented); return }
-        self?.routeClientReady = true
-        result(self?.pendingRoute)
-        self?.pendingRoute = nil
-      }
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    routeChannel = FlutterMethodChannel(
+      name: "com.munichways/route_transfer",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    routeChannel?.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "initialGpx" else { result(FlutterMethodNotImplemented); return }
+      self?.routeClientReady = true
+      result(self?.pendingRoute)
+      self?.pendingRoute = nil
     }
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
-  override func application(_ app: UIApplication, open url: URL,
-      options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-    guard url.isFileURL, url.pathExtension.lowercased() == "gpx" else {
-      return super.application(app, open: url, options: options)
-    }
+
+  /// A GPX file opened with "Open in MunichWays". The SceneDelegate passes it on,
+  /// both on a cold start and while the app is running.
+  func openGpx(_ url: URL) {
     let scoped = url.startAccessingSecurityScopedResource()
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -46,6 +45,9 @@ import Flutter
         else { self?.pendingRoute = value }
       }
     }
-    return true
+  }
+
+  static func isGpx(_ url: URL) -> Bool {
+    url.isFileURL && url.pathExtension.lowercased() == "gpx"
   }
 }

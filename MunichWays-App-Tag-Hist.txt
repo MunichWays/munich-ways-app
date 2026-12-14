@@ -2,8 +2,9 @@ git switch master
 git pull
 
 -------------------------------------------------------------------
-Test 13.12.2026: 3.3.1+108 – Details-Verbesserungen
+Test 14.12.2026: 3.3.1+109 – Details-Verbesserungen
 -------------------------------------------------------------------
+- b109: iOS-Absturz beim Start (iOS-27-SDK) behoben: UIScene-Lifecycle, GPX "Öffnen in" über SceneDelegate #329
 - b108: Radkarte weltweit positiv beschrieben: Farbe "nach Art des Wegs" statt "grob geschätzt" (Details, Kartenmenü, Radl-Komfort, Routenplanung) #327
 -------------------------------------------------------------------
 Produktion 11.12.2026: 3.3.0+107 – Highlight: neue weltweite Radkarte und Universalformel Bayern
