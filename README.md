@@ -1,30 +1,34 @@
 # MunichWays App
 
-Kostenlose App für Android und iOS, die das bewertete Radwegenetz und das
-RadlVorrang-Netz in und um München zeigt und Radrouten mit RadlNavi plant und
-ansagt. Teil der [MunichWays-Übersicht](https://github.com/MunichWays),
-mehr unter [munichways.de/app](https://www.munichways.de/app/).
+Kostenlose App für Android und iOS mit Radkarte, Routenplanung und
+Sprachnavigation, beruhend auf OpenStreetMap. Teil der
+[MunichWays-Übersicht](https://github.com/MunichWays), mehr unter
+[munichways.de/app](https://www.munichways.de/app/).
 
-*English: Flutter app for Android and iOS showing Munich's rated cycling
-network, with route planning and voice navigation via RadlNavi.*
+*English: Flutter app for Android and iOS: bike map, route planning and voice
+navigation based on OpenStreetMap. Worldwide with BRouter, in Bavaria with
+RadlNavi routing and ratings, in Munich with extra details.*
 
 ## Worum geht es
 
-- **Karte**: Radwege in Ampelfarben (Happy Bike Level), RadlVorrang-Routen,
-  Trinkwasser, Toiletten und Reparaturstationen.
-- **Routenplanung und Navigation**: Routen von RadlNavi (Standard, Direkt,
-  Entdecken) mit Sprachansagen und automatischer Neuberechnung.
-- **Offline-Grundlage**: Das RadlVorrang-Netz ist in `assets/radlnetz/`
-  mitgeliefert, damit die App auch ohne Netz startet.
+| Gebiet | Karte | Routing |
+|---|---|---|
+| **Weltweit** | Basis-Färbung nach Art des Wegs (`lib/ui/map/cycling_rating_map_style.dart`) | BRouter |
+| **Bayern** | Bewertung nach den MunichWays-Kriterien (OSM `class:bicycle`, sonst [MunichWays Formel](https://radlnavi.munichways.de/formel/)) | RadlNavi: Standard, Direkt, Entdecken; BRouter als Ausweich |
+| **München** | zusätzliche Details aus der Masterliste: RadlVorrang-Routen, Fotos, Forderungen, Planungsstand | wie Bayern |
+
+Dazu kommen Trinkwasser, Toiletten und Reparaturstationen aus OpenStreetMap,
+Sprachansagen und automatische Neuberechnung. Die RadlVorrang-Routen sind in
+`assets/radlnetz/` mitgeliefert, damit die App auch ohne Netz startet.
 
 Woher die App ihre Daten holt:
 
 | Daten | Quelle | Erzeugt von |
 |---|---|---|
-| Bewertetes Netz (V20, Happy Bike Level) | `https://www.munichways.de/App/` | [masterliste](https://github.com/MunichWays/masterliste) |
+| Routen, Routing-Gebiet, Bewertungskarte Bayern | `api.radlnavi.munichways.de`, `radlnavi.munichways.de/region.json`, Google Cloud Storage | [munichways-radlnavi](https://github.com/MunichWays/munichways-radlnavi) |
+| Routing außerhalb Bayerns, Ausweich-Routing | brouter.de | extern |
+| München-Details (V20, Happy Bike Level) | `https://www.munichways.de/App/` | [masterliste](https://github.com/MunichWays/masterliste) |
 | POIs (Trinkwasser, Toiletten, Reparatur) | `https://www.munichways.de/App/poi/` | [radlvorrangnetz-export](https://github.com/MunichWays/radlvorrangnetz-export) |
-| Routen, Routing-Gebiet, Bewertungskarte | `api.radlnavi.munichways.de`, `radlnavi.munichways.de/region.json`, Google Cloud Storage | [munichways-radlnavi](https://github.com/MunichWays/munichways-radlnavi) |
-| Ausweich-Routing | brouter.de | extern |
 | Hintergrundkarte, Adresssuche, Fotos | OpenFreeMap, Geoapify und Nominatim, Mapillary | extern |
 
 ## Schnellstart für Entwickler*innen
