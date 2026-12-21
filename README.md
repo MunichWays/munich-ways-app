@@ -1,6 +1,56 @@
 # MunichWays App
 
-Mobile App displaying the Radlvorangnetz in Flutter for iOS and Android. For more information see: munichways.de
+Kostenlose App für Android und iOS, die das bewertete Radwegenetz und das
+RadlVorrang-Netz in und um München zeigt und Radrouten mit RadlNavi plant und
+ansagt. Teil der [MunichWays-Übersicht](https://github.com/MunichWays),
+mehr unter [munichways.de/app](https://www.munichways.de/app/).
+
+*English: Flutter app for Android and iOS showing Munich's rated cycling
+network, with route planning and voice navigation via RadlNavi.*
+
+## Worum geht es
+
+- **Karte**: Radwege in Ampelfarben (Happy Bike Level), RadlVorrang-Routen,
+  Trinkwasser, Toiletten und Reparaturstationen.
+- **Routenplanung und Navigation**: Routen von RadlNavi (Standard, Direkt,
+  Entdecken) mit Sprachansagen und automatischer Neuberechnung.
+- **Offline-Grundlage**: Das RadlVorrang-Netz ist in `assets/radlnetz/`
+  mitgeliefert, damit die App auch ohne Netz startet.
+
+Woher die App ihre Daten holt:
+
+| Daten | Quelle | Erzeugt von |
+|---|---|---|
+| Bewertetes Netz (V20, Happy Bike Level) | `https://www.munichways.de/App/` | [masterliste](https://github.com/MunichWays/masterliste) |
+| POIs (Trinkwasser, Toiletten, Reparatur) | `https://www.munichways.de/App/poi/` | [radlvorrangnetz-export](https://github.com/MunichWays/radlvorrangnetz-export) |
+| Routen, Routing-Gebiet, Bewertungskarte | `api.radlnavi.munichways.de`, `radlnavi.munichways.de/region.json`, Google Cloud Storage | [munichways-radlnavi](https://github.com/MunichWays/munichways-radlnavi) |
+| Ausweich-Routing | brouter.de | extern |
+| Hintergrundkarte, Adresssuche, Fotos | OpenFreeMap, Geoapify und Nominatim, Mapillary | extern |
+
+## Schnellstart für Entwickler*innen
+
+Voraussetzungen: Flutter in der Version aus `.fvmrc` (am einfachsten mit
+[fvm](https://fvm.app)), Android Studio oder Xcode mit Emulator bzw. Handy,
+optional VS Code.
+
+```sh
+git clone https://github.com/MunichWays/munich-ways-app.git
+cd munich-ways-app
+git config --local core.hooksPath ./githooks   # formatiert vor jedem Commit
+fvm install                                    # oder passendes Flutter selbst installieren
+fvm flutter pub get
+fvm flutter run                                # startet auf Emulator oder Handy
+fvm flutter test                               # Tests
+```
+
+Ohne Geoapify-Schlüssel läuft die App, nur die Adresssuche fehlt. Mit Schlüssel:
+`flutter run --dart-define=GEOAPIFY_API_KEY=<key>` (siehe unten).
+Für Releases und Store-Uploads sind weitere Zugangsdaten nötig. Diese liegen
+nur bei den Maintainern und in den GitHub-Secrets.
+
+Bevor du loslegst: offene Aufgaben stehen im
+[Scrumboard](https://github.com/orgs/MunichWays/projects/1). Arbeitsweise,
+Pflicht-Prüfungen und Testlisten stehen in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development Setup
 
