@@ -1,6 +1,60 @@
 # MunichWays App
 
-Mobile App displaying the Radlvorangnetz in Flutter for iOS and Android. For more information see: munichways.de
+Kostenlose App für Android und iOS mit Radkarte, Routenplanung und
+Sprachnavigation, beruhend auf OpenStreetMap. Teil der
+[MunichWays-Übersicht](https://github.com/MunichWays), mehr unter
+[munichways.de/app](https://www.munichways.de/app/).
+
+*English: Flutter app for Android and iOS: bike map, route planning and voice
+navigation based on OpenStreetMap. Worldwide with BRouter, in Bavaria with
+RadlNavi routing and ratings, in Munich with extra details.*
+
+## Worum geht es
+
+| Gebiet | Karte | Routing |
+|---|---|---|
+| **Weltweit** | Basis-Färbung nach Art des Wegs (`lib/ui/map/cycling_rating_map_style.dart`) | BRouter |
+| **Bayern** | Bewertung nach den MunichWays-Kriterien (OSM `class:bicycle`, sonst [MunichWays Formel](https://radlnavi.munichways.de/formel/)) | RadlNavi: Standard, Direkt, Entdecken; BRouter als Ausweich |
+| **München** | zusätzliche Details aus der Masterliste: RadlVorrang-Routen, Fotos, Forderungen, Planungsstand | wie Bayern |
+
+Dazu kommen Trinkwasser, Toiletten und Reparaturstationen aus OpenStreetMap,
+Sprachansagen und automatische Neuberechnung. Die RadlVorrang-Routen sind in
+`assets/radlnetz/` mitgeliefert, damit die App auch ohne Netz startet.
+
+Woher die App ihre Daten holt:
+
+| Daten | Quelle | Erzeugt von |
+|---|---|---|
+| Routen, Routing-Gebiet, Bewertungskarte Bayern | `api.radlnavi.munichways.de`, `radlnavi.munichways.de/region.json`, Google Cloud Storage | [munichways-radlnavi](https://github.com/MunichWays/munichways-radlnavi) |
+| Routing außerhalb Bayerns, Ausweich-Routing | brouter.de | extern |
+| München-Details (V20, Happy Bike Level) | `https://www.munichways.de/App/` | [masterliste](https://github.com/MunichWays/masterliste) |
+| POIs (Trinkwasser, Toiletten, Reparatur) | `https://www.munichways.de/App/poi/` | [radlvorrangnetz-export](https://github.com/MunichWays/radlvorrangnetz-export) |
+| Hintergrundkarte, Adresssuche, Fotos | OpenFreeMap, Geoapify und Nominatim, Mapillary | extern |
+
+## Schnellstart für Entwickler*innen
+
+Voraussetzungen: Flutter in der Version aus `.fvmrc` (am einfachsten mit
+[fvm](https://fvm.app)), Android Studio oder Xcode mit Emulator bzw. Handy,
+optional VS Code.
+
+```sh
+git clone https://github.com/MunichWays/munich-ways-app.git
+cd munich-ways-app
+git config --local core.hooksPath ./githooks   # formatiert vor jedem Commit
+fvm install                                    # oder passendes Flutter selbst installieren
+fvm flutter pub get
+fvm flutter run                                # startet auf Emulator oder Handy
+fvm flutter test                               # Tests
+```
+
+Ohne Geoapify-Schlüssel läuft die App, nur die Adresssuche fehlt. Mit Schlüssel:
+`flutter run --dart-define=GEOAPIFY_API_KEY=<key>` (siehe unten).
+Für Releases und Store-Uploads sind weitere Zugangsdaten nötig. Diese liegen
+nur bei den Maintainern und in den GitHub-Secrets.
+
+Bevor du loslegst: offene Aufgaben stehen im
+[Scrumboard](https://github.com/orgs/MunichWays/projects/1). Arbeitsweise,
+Pflicht-Prüfungen und Testlisten stehen in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development Setup
 
