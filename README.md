@@ -28,7 +28,7 @@ Woher die App ihre Daten holt:
 | Routen, Routing-Gebiet, Bewertungskarte Bayern | `api.radlnavi.munichways.de`, `radlnavi.munichways.de/region.json`, Google Cloud Storage | [munichways-radlnavi](https://github.com/MunichWays/munichways-radlnavi) |
 | Routing außerhalb Bayerns, Ausweich-Routing | brouter.de | extern |
 | München-Details (V20, Happy Bike Level) | `https://www.munichways.de/App/` | [masterliste](https://github.com/MunichWays/masterliste) |
-| POIs (Trinkwasser, Toiletten, Reparatur) | `https://www.munichways.de/App/poi/` | [radlvorrangnetz-export](https://github.com/MunichWays/radlvorrangnetz-export) |
+| POIs (Trinkwasser, Toiletten, Reparatur) | `https://www.munichways.de/App/poi/` | [munichways-daten](https://github.com/MunichWays/munichways-daten) |
 | Hintergrundkarte, Adresssuche, Fotos | OpenFreeMap, Geoapify und Nominatim, Mapillary | extern |
 
 ## Schnellstart für Entwickler*innen

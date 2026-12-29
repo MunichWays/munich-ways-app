@@ -80,7 +80,14 @@ const kCyclingRatingStressMinZoom = 14.0;
 /// MunichWays rating (`class:bicycle`) covers the computed colour completely.
 /// The yellow minor-street tint and the petrol paved highlights of the
 /// standard map are hidden, so colour carries only the rating.
-String createCyclingRatingMapStyle(String baseStyle, {required bool dark}) {
+///
+/// [tilesUrl] is [kRadlNaviRatingTilesUrl], with the file version from
+/// `RatingTilesVersion` when known.
+String createCyclingRatingMapStyle(
+  String baseStyle, {
+  required bool dark,
+  String tilesUrl = kRadlNaviRatingTilesUrl,
+}) {
   final style = jsonDecode(baseStyle) as Map<String, dynamic>;
   final layers = (style['layers'] as List).cast<Map<String, dynamic>>();
   for (final layer in layers) {
@@ -100,7 +107,7 @@ String createCyclingRatingMapStyle(String baseStyle, {required bool dark}) {
   final sources = style['sources'] as Map<String, dynamic>;
   sources[kRadlNaviRatingSourceId] = {
     'type': 'vector',
-    'url': 'pmtiles://$kRadlNaviRatingTilesUrl',
+    'url': 'pmtiles://$tilesUrl',
   };
   layers.insertAll(anchor, [
     _ratingLayer(

@@ -113,6 +113,21 @@ void main() {
     });
   }
 
+  test('the rating tiles use the versioned URL', () {
+    // A URL per file version: MapLibre Native keeps a stale PMTiles header
+    // per URL (maplibre-native #4786).
+    const url = '$kRadlNaviRatingTilesUrl?v=abc';
+    final style = jsonDecode(createCyclingRatingMapStyle(
+      createCyclingMapStyle(bundledStyle),
+      dark: false,
+      tilesUrl: url,
+    )) as Map<String, dynamic>;
+    expect(
+      (style['sources'] as Map)[kRadlNaviRatingSourceId]['url'],
+      'pmtiles://$url',
+    );
+  });
+
   for (final dark in [false, true]) {
     test('cycling map rates streets below buildings and labels, dark=$dark',
         () {

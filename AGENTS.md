@@ -51,6 +51,11 @@ and automatic rerouting as critical paths.
 - Without explicit user approval, limit Scrumboard and user-story updates to
   the agent's own comments, clearly marked as AI comments. Editing story
   descriptions, titles, status, fields, or other board content requires approval.
+- Issue state follows the board: "im master und im Test" means in review or
+  testing (issue open), "Produktionsrelease🚀" means done (issue closed as
+  completed). Reference issues in commits and pull requests as `Refs #123`,
+  never with `Fixes`, `Closes` or `Resolves`, because merging into `master`
+  would close the issue before the production release.
 - Keep additions and changes to user stories brief: summaries only. Put
   implementation details in the branch and pull request.
 - At completion, the user story should concisely document:
