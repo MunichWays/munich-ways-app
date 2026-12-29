@@ -238,6 +238,7 @@ class RadlNaviApi
     final steps = <Map<String, dynamic>>[];
     for (final leg in firstRoute['legs'] as List? ?? const []) {
       RouteWayType? previousWayType;
+      Map<String, dynamic>? previousStep;
       for (final rawStep in leg['steps'] as List? ?? const []) {
         final step = rawStep as Map<String, dynamic>;
         steps.add(step);
@@ -246,9 +247,14 @@ class RadlNaviApi
             intersections is List && intersections.isNotEmpty
                 ? _intersectionWayType(intersections.first)
                 : null;
-        final enteringWayType = previousWayType != null &&
-                outgoingWayType != null &&
-                previousWayType != outgoingWayType
+        final pushingTurn = _pushingTurn(previousStep, step);
+        final afterPushing =
+            previousStep != null && _isUnriddenMode(previousStep['mode']);
+        previousStep = step;
+        final enteringWayType = outgoingWayType != null &&
+                (previousWayType != null
+                    ? previousWayType != outgoingWayType
+                    : afterPushing && pushingTurn?.type == 'turn')
             ? outgoingWayType
             : null;
         // The last intersection describes the actual incoming road at the
@@ -266,8 +272,8 @@ class RadlNaviApi
             (location[1] as num).toDouble(),
             (location[0] as num).toDouble(),
           ),
-          type: maneuver['type'] as String? ?? 'turn',
-          modifier: maneuver['modifier'] as String?,
+          type: pushingTurn?.type ?? maneuver['type'] as String? ?? 'turn',
+          modifier: pushingTurn?.modifier ?? maneuver['modifier'] as String?,
           roadName: step['name'] as String? ?? '',
           exit: (maneuver['exit'] as num?)?.toInt(),
           wayType: step['mode'] == 'cycling' ? outgoingWayType : null,
@@ -335,6 +341,56 @@ class RadlNaviApi
       analysisContext:
           _parseAnalysisContext(firstRoute['legs'], json['waypoints']),
     );
+  }
+
+  /// The backend joins a pushing access (from a house or courtyard) to the
+  /// ridden route and reports every joint as straight on, whatever its angle.
+  /// The first turn onto the street was therefore never announced (#338).
+  /// Null when the reported maneuver stands.
+  ({String type, String modifier})? _pushingTurn(
+      Map<String, dynamic>? previous, Map<String, dynamic> step) {
+    final maneuver = step['maneuver'];
+    if (previous == null ||
+        maneuver is! Map ||
+        maneuver['modifier'] != 'straight' ||
+        !const {'notification', 'continue'}.contains(maneuver['type']) ||
+        !(_isUnriddenMode(previous['mode']) || _isUnriddenMode(step['mode']))) {
+      return null;
+    }
+    const straight = (type: 'notification', modifier: 'straight');
+    final List<LatLng> before;
+    final List<LatLng> after;
+    try {
+      before = _parseGeometry(previous['geometry']);
+      after = _parseGeometry(step['geometry']);
+    } catch (_) {
+      // Step geometry is optional; the reported maneuver remains usable.
+      return null;
+    }
+    if (before.isEmpty || after.isEmpty) return null;
+    // Look a few metres back and ahead, past short kerb segments.
+    LatLng? away(Iterable<LatLng> points) {
+      final joint = points.first;
+      LatLng? result;
+      for (final point in points.skip(1)) {
+        if (point == joint) continue;
+        result = point;
+        if (const Distance().as(LengthUnit.Meter, joint, point) >= 7) break;
+      }
+      return result;
+    }
+
+    final from = away(before.reversed);
+    final to = away(after);
+    if (from == null || to == null) return straight;
+    final angle = (const Distance().bearing(after.first, to) -
+                const Distance().bearing(from, before.last) +
+                540) %
+            360 -
+        180;
+    if (angle.abs() < 45) return straight;
+    final side = angle > 0 ? 'right' : 'left';
+    return (type: 'turn', modifier: angle.abs() > 135 ? 'sharp $side' : side);
   }
 
   static RouteWayType? _intersectionWayType(Object? intersection) {
