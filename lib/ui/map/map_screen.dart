@@ -20,6 +20,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart' as latlong2;
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:munich_ways/api/recent_searches_store.dart';
+import 'package:munich_ways/api/rating_tiles_version.dart';
 import 'package:munich_ways/api/settings_store.dart';
 import 'package:munich_ways/api/poi_geojson_repository.dart';
 import 'package:munich_ways/common/asset_text.dart';
@@ -798,7 +799,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         case MapBackground.aerial:
           style = createAerialMapStyle(style);
         case MapBackground.cyclingRating:
-          style = createCyclingRatingMapStyle(style, dark: dark);
+          style = createCyclingRatingMapStyle(
+            style,
+            dark: dark,
+            tilesUrl:
+                await ratingTilesVersion.versionedUrl(kRadlNaviRatingTilesUrl),
+          );
         case MapBackground.osm:
           // Unchanged OSM Liberty by day; the night map stays readable.
           if (!dark) style = bundled;
