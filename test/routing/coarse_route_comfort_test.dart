@@ -55,6 +55,10 @@ void main() {
     expect(_rate('highway=primary bicycle=no'), 'red');
     // One-way cycle paths are sidepaths, like the main road beside them.
     expect(_rate('highway=cycleway oneway=yes'), 'red');
+    // Crossings cross a street or railway: not green.
+    expect(_rate('highway=footway footway=crossing bicycle=yes'), 'yellow');
+    expect(_rate('highway=cycleway cycleway=crossing'), 'yellow');
+    expect(_rate('highway=footway footway=crossing'), isNull);
   });
 
   test('leaves ways unrated that the map leaves uncoloured', () {

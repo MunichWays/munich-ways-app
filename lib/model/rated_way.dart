@@ -269,6 +269,14 @@ class _ReasonTexts {
         return english
             ? 'Cycle path beside a minor street'
             : 'Radweg neben einer Nebenstraße';
+      case 'crossing':
+        return english
+            ? 'Crossing of a street or railway'
+            : 'Querung einer Straße oder Bahnlinie';
+      case 'crossing of main road':
+        return english
+            ? 'Crossing of a main road'
+            : 'Querung einer Hauptstraße';
       case 'oneway main road':
       case 'main road, worse side':
         final text = rating <= -2

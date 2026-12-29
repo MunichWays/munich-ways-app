@@ -197,6 +197,14 @@ requirement explicitly replaces it.
    unintended version changes.
 7. Commit and push only when the responsible developer requests or approves it.
 8. Open a pull request for review; do not develop directly on `master`.
+9. Reference the issue in the pull request as `Refs #123`, never with
+   `Fixes`, `Closes` or `Resolves`: GitHub would close the issue when the pull
+   request is merged into `master`, before the production release.
+
+Issue state follows the MunichWays-Scrumboard: "im master und im Test" means
+merged and in review or testing, so the issue stays open. Close the issue as
+completed only after the production release; the board then moves it to
+"Produktionsrelease🚀".
 
 ## Debugging principles
 

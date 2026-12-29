@@ -13,6 +13,8 @@ import 'package:munich_ways/model/route.dart';
 ///   nearly always with a cycle track beside)
 /// - unpaved one level worse; motorways, trunks, ways closed to bicycles,
 ///   steps, driveways and parking aisles stay unrated
+/// - crossings (footway/cycleway/path=crossing) yellow, as in the RadlNavi
+///   Formel (which rates crossings of main roads red)
 /// - one-way cycle paths are nearly always sidepaths: the map colours the
 ///   street beside them, a main road red. Riding them counts red as well.
 RouteComfort? coarseRouteComfort(Object? messages) {
@@ -86,6 +88,11 @@ String? coarseWayRating(Map<String, String> tags) {
     if (highway != 'cycleway' && (!bicycleAllowed || highway == 'steps')) {
       return null;
     }
+    // A crossing crosses a street or railway (RadlNavi Formel version 4);
+    // BRouter does not tell which, so not red for main roads here.
+    if (_crossingKeys.any((key) => tags[key] == 'crossing')) {
+      return _unpaved.contains(tags['surface']) ? 'red' : 'yellow';
+    }
     if (_oneway.contains(tags['oneway'])) return 'red';
   }
 
@@ -123,6 +130,7 @@ const _bicycleAllowed = {'yes', 'designated', 'permissive'};
 const _noAccess = {'no', 'private'};
 const _noRoute = {'driveway', 'parking_aisle'};
 const _oneway = {'yes', '1', 'true', '-1'};
+const _crossingKeys = ['footway', 'cycleway', 'path'];
 
 /// OpenMapTiles' unpaved surfaces.
 const _unpaved = {

@@ -33,6 +33,10 @@ void main() {
       'Straßenbahngleise auf der Fahrbahn → eine Stufe schlechter',
       'Tempo 50 und Buslinie → eine Stufe schlechter',
     ]);
+    expect(_lines('crossing 1'),
+        ['Ausgangswert: Querung einer Straße oder Bahnlinie – Gelb']);
+    expect(_lines('crossing of main road -1'),
+        ['Ausgangswert: Querung einer Hauptstraße – Rot']);
     expect(_lines('main road, worse side -2'), [
       'Ausgangswert: Hauptstraße ohne Radfahrstreifen oder Radweg (ein '
           'Schutzstreifen reicht nicht: Lücke im Radnetz); maßgeblich ist die '
