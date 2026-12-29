@@ -2309,6 +2309,110 @@ class VoiceGuidance {
         routeDistance,
       ));
     }
+    result.addAll(_roundedCurves(route, protectedDistances, result));
+    return result;
+  }
+
+  /// Tight curves drawn with several points (#332, Richelstraße): no single
+  /// point is a clear corner, and OSRM has no step without a routable branch.
+  /// Wide road bends stay silent, the rider simply follows them.
+  static List<_GuidanceManeuver> _roundedCurves(
+    CycleRoute route,
+    List<double> maneuverDistances,
+    List<_GuidanceManeuver> corners,
+  ) {
+    const maximumCurveMeters = 20.0;
+    const legMeters = 10.0;
+    const minimumTurnDegrees = 70.0;
+    const maximumTurnDegrees = 135.0;
+    const duplicateDistanceMeters = 25.0;
+    final points = route.points;
+    if (points.length < 4) return const [];
+
+    // Metres on a local plane; whole-metre distances are too coarse here.
+    final metersPerLon = 111320.0 * cos(points.first.latitude * pi / 180);
+    final plane = [
+      for (final point in points)
+        Point<double>((point.longitude - points.first.longitude) * metersPerLon,
+            (point.latitude - points.first.latitude) * 111320.0)
+    ];
+    final along = <double>[0];
+    // Same measure as the other maneuvers, for the resulting distance.
+    final routeDistances = <double>[0];
+    for (var i = 1; i < points.length; i++) {
+      along.add(along.last + plane[i].distanceTo(plane[i - 1]));
+      routeDistances.add(routeDistances.last +
+          const Distance().as(LengthUnit.Meter, points[i - 1], points[i]));
+    }
+    Point<double> at(double target) {
+      var i = 1;
+      while (i < plane.length - 1 && along[i] < target) i++;
+      final length = along[i] - along[i - 1];
+      final fraction = length == 0 ? 0.0 : (target - along[i - 1]) / length;
+      return plane[i - 1] + (plane[i] - plane[i - 1]) * fraction;
+    }
+
+    // Inside a roundabout the bend belongs to the roundabout instruction.
+    final roundabouts = <_RouteInterval>[
+      for (var i = 0; i < route.maneuvers.length; i++)
+        if (const {'roundabout', 'rotary'}.contains(route.maneuvers[i].type))
+          _RouteInterval(
+              maneuverDistances[i],
+              i + 1 < maneuverDistances.length
+                  ? maneuverDistances[i + 1]
+                  : routeDistances.last)
+    ];
+
+    final result = <_GuidanceManeuver>[];
+    var first = 1;
+    while (first < points.length - 2) {
+      int? curveEnd;
+      var curveTurn = 0.0;
+      if (along[first] >= legMeters) {
+        final incoming = plane[first] - at(along[first] - legMeters);
+        for (var last = first + 1;
+            last < points.length - 1 &&
+                along[last] - along[first] <= maximumCurveMeters &&
+                along.last - along[last] >= legMeters;
+            last++) {
+          final outgoing = at(along[last] + legMeters) - plane[last];
+          final turn = atan2(
+                incoming.x * outgoing.y - incoming.y * outgoing.x,
+                incoming.x * outgoing.x + incoming.y * outgoing.y,
+              ) *
+              180 /
+              pi;
+          if (turn.abs() >= minimumTurnDegrees &&
+              turn.abs() <= maximumTurnDegrees) {
+            curveEnd = last;
+            curveTurn = turn;
+            break;
+          }
+        }
+      }
+      if (curveEnd == null) {
+        first++;
+        continue;
+      }
+      final start = routeDistances[first];
+      final end = routeDistances[curveEnd];
+      bool near(double distance) =>
+          distance > start - duplicateDistanceMeters &&
+          distance < end + duplicateDistanceMeters;
+      if (!maneuverDistances.any(near) &&
+          ![...corners, ...result].any((c) => near(c.routeDistance)) &&
+          !roundabouts.any((r) => r.contains(start))) {
+        result.add(_GuidanceManeuver(
+          RouteManeuver(
+            location: points[first],
+            type: 'turn',
+            modifier: curveTurn < 0 ? 'right' : 'left',
+          ),
+          start,
+        ));
+      }
+      first = curveEnd + 1;
+    }
     return result;
   }
 
