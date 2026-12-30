@@ -12,10 +12,15 @@ import 'package:munich_ways/api/saved_routes_store.dart';
 import 'package:munich_ways/common/logger_setup.dart';
 import 'package:munich_ways/model/place.dart';
 import 'package:munich_ways/model/saved_route.dart';
+import 'package:munich_ways/ui/place_search/saved_search.dart';
 
 typedef _PlaceSearchResult = ({List<Place> places, bool fromNominatim});
 
 const maxNumberStoredRecentSearches = 25;
+
+/// Limits recent destinations and routes each above the address results, e.g.
+/// for "str". Further letters narrow the matches down.
+const maxSavedMatchesPerKind = 5;
 
 class PlaceSearchScreenViewModel extends ChangeNotifier {
   bool loading = false;
@@ -41,6 +46,7 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
   RecentSearchesStore recentSearchesRepo;
   RecentSearchesStore favoritesRepo;
   SavedRoutesStore savedRoutesRepo;
+  String _savedQuery = '';
   int _searchSequence = 0;
   bool _disposed = false;
 
@@ -127,6 +133,7 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
     final normalizedQuery = PlaceSearchQuery.normalize(originalQuery);
     isFirstSearch = false;
     log.d('Destination search started');
+    _savedQuery = originalQuery;
     clearErrorMsg();
 
     if (normalizedQuery.isEmpty) {
@@ -190,16 +197,28 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
       resultsFromNominatim = result.fromNominatim;
       correctedQuery = places.isEmpty ? null : correction;
       _notifyListeners();
-    } catch (e) {
+    } catch (error, stackTrace) {
       if (!_isCurrentSearch(searchSequence)) return;
-      _displayErrorMsg(
-          "Fehler bei Straßensuche. Bitte versuche es erneut.\n\n${e.toString()}");
+      log.w('Destination search failed', error: error, stackTrace: stackTrace);
+      _displayErrorMsg('Adresssuche nicht erreichbar. '
+          'Bitte Internetverbindung prüfen und erneut suchen.');
     } finally {
       if (_isCurrentSearch(searchSequence)) {
         loading = false;
         _notifyListeners();
       }
     }
+  }
+
+  /// The result meant by a complete address, or null if there is a choice.
+  Place? unambiguousMatch(String query) {
+    if (loading || errorMsg != null || correctedQuery != null) return null;
+    if (places.length == 1) return places.single;
+    final exact = places
+        .where((place) => PlaceSearchQuery.isAddressOf(
+            place.displayName ?? '', place.searchAddress, query))
+        .toList(growable: false);
+    return exact.length == 1 ? exact.single : null;
   }
 
   static bool _matchesName(Place place, String query) {
@@ -243,6 +262,30 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
     return (places: result, fromNominatim: true);
   }
 
+  /// Saved entries matching the current search: favorites, then recent
+  /// destinations, then routes. They are available at once and offline,
+  /// independently of the address results in [places].
+  List<Object> savedMatches({required bool includeRoutes}) {
+    final destinations = [...favoritePlaces];
+    for (final recent in recentSearches) {
+      if (!destinations.any((place) => isSamePlace(place, recent))) {
+        destinations.add(recent);
+      }
+    }
+    final matches = searchSaved([
+      ...destinations,
+      if (includeRoutes) ...savedRoutes,
+    ], _savedQuery);
+    bool favorite(Object item) =>
+        item is Place ? isFavorite(item) : (item as SavedRoute).isFavorite;
+    final others = matches.where((item) => !favorite(item));
+    return [
+      ...favoriteItems.where(matches.contains),
+      ...others.whereType<Place>().take(maxSavedMatchesPerKind),
+      ...others.whereType<SavedRoute>().take(maxSavedMatchesPerKind),
+    ];
+  }
+
   void _displayErrorMsg(String msg) {
     errorMsg = msg;
     _notifyListeners();
@@ -255,6 +298,7 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
 
   void resetSearch() {
     _searchSequence++;
+    _savedQuery = '';
     loading = false;
     isFirstSearch = true;
     places = [];
@@ -329,12 +373,7 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
           favorite.latLng.longitude == place.latLng.longitude,
     );
     if (favoriteIndex < 0) return;
-    final renamed = Place(
-      name,
-      place.latLng,
-      favoriteOrder: favoritePlaces[favoriteIndex].favoriteOrder,
-      alternativeNames: favoritePlaces[favoriteIndex].alternativeNames,
-    );
+    final renamed = favoritePlaces[favoriteIndex].renamed(name);
     favoritePlaces[favoriteIndex] = renamed;
 
     final recentIndex = recentSearches.indexWhere(
@@ -357,8 +396,7 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
           recent.latLng.longitude == place.latLng.longitude,
     );
     if (recentIndex < 0) return;
-    final renamed = Place(name, place.latLng,
-        alternativeNames: recentSearches[recentIndex].alternativeNames);
+    final renamed = recentSearches[recentIndex].renamed(name);
     recentSearches[recentIndex] = renamed;
 
     final favoriteIndex = favoritePlaces.indexWhere(
@@ -367,12 +405,8 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
           favorite.latLng.longitude == place.latLng.longitude,
     );
     if (favoriteIndex >= 0) {
-      favoritePlaces[favoriteIndex] = Place(
-        name,
-        place.latLng,
-        favoriteOrder: favoritePlaces[favoriteIndex].favoriteOrder,
-        alternativeNames: favoritePlaces[favoriteIndex].alternativeNames,
-      );
+      favoritePlaces[favoriteIndex] =
+          favoritePlaces[favoriteIndex].renamed(name);
       await favoritesRepo.store(favoritePlaces);
     }
     _notifyListeners();

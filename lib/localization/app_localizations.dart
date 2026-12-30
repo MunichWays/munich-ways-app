@@ -122,6 +122,10 @@ class AppLocalizations {
   static const _english = <String, String>{
     'Zurück zur Karte': 'Back to map',
     'Ziel suchen': 'Search destination',
+    'Adresssuche nicht erreichbar. '
+            'Bitte Internetverbindung prüfen und erneut suchen.':
+        'Address search unavailable. '
+            'Please check your internet connection and search again.',
     'Eingabe löschen': 'Clear input',
     'Keine Ergebnisse vorhanden.\\nBitte überprüfe den Suchbegriff.':
         'No results found.\\nPlease check your search term.',

@@ -75,6 +75,17 @@ is not evidence that the device has no recognition service.
   or an optional request failure.
 - Keep Nominatim alternative names with the canonical destination and coordinates.
   Saved favorites and recent destinations remain compatible with older data.
+- Favorites, recent destinations and saved routes are matched locally
+  (`saved_search.dart`), also by similar-sounding names. They appear before and
+  independently of provider results; never send a saved name to a provider.
+  Renaming keeps the former address in the place.
+- Android `geo:` links from other apps go through `GeoLinkActivity` to the one
+  `MainActivity`; `GeoLink` parses them. They only show the route. Navigation
+  starts by an explicit tap, and a running navigation is replaced only after
+  confirmation.
+- Before a user-facing release, compare the Munich street directory used for typo
+  correction with `dart run tool/update_munich_streets.dart`; apply plausible
+  changes with `--write` (see `assets/search/README.md`).
 - Query cancellation and replacement govern both results and provider attribution.
   Empty input must end loading and invalidate a pending request.
 - See `docs/analysis/245-adresssuche-pois-alternativnamen.md` for current scope,

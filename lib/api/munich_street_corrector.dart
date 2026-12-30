@@ -47,11 +47,7 @@ class MunichStreetCorrector {
       if ((candidate.length - comparableQuery.length).abs() > maximumDistance) {
         continue;
       }
-      final distance = _damerauLevenshtein(
-        comparableQuery,
-        candidate,
-        maximumDistance,
-      );
+      final distance = damerauLevenshtein(comparableQuery, candidate);
       if (distance < bestDistance) {
         bestStreet = street;
         bestDistance = distance;
@@ -124,11 +120,7 @@ class MunichStreetCorrector {
     return street;
   }
 
-  static int _damerauLevenshtein(
-    String source,
-    String target,
-    int maximumDistance,
-  ) {
+  static int damerauLevenshtein(String source, String target) {
     var previousPrevious = <int>[];
     var previous = List<int>.generate(target.length + 1, (index) => index);
 

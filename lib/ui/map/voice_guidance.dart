@@ -1821,13 +1821,14 @@ class VoiceGuidance {
     if (!linkedNext) return first;
 
     if (nextJunction != null) {
-      // The combined sentence is an actual advance prompt. Consume its current
-      // threshold so the next GPS fix does not interrupt it with the same text.
-      _bigJunction.announce(
-          nextJunction, nextJunction.entryDistance - _routeProgress,
-          english: english);
+      // The combined sentence is an actual advance prompt: a junction prompt
+      // right after the turn must not interrupt it with the same text.
+      _bigJunction.announcedWithTurn(
+          nextJunction, nextJunction.entryDistance - _routeProgress);
     }
-    final nextAction = _followingAction(next.maneuver, english);
+    // With some distance between the turns there is time for the road name.
+    final nextAction =
+        _followingAction(next.maneuver, english, speakRoadName: !closeNext);
     final connector = closeNext
         ? (english ? 'then immediately' : 'danach sofort')
         : (english ? 'then' : 'danach');
@@ -1840,9 +1841,13 @@ class VoiceGuidance {
     _nowSpoken = false;
   }
 
-  static String _followingAction(RouteManeuver maneuver, bool english) {
+  static String _followingAction(RouteManeuver maneuver, bool english,
+      {bool speakRoadName = false}) {
     final junction = maneuver.bigJunction;
-    if (junction == null) return _action(maneuver, english, compact: true);
+    if (junction == null) {
+      return _action(maneuver, english,
+          speakRoadName: speakRoadName, compact: true);
+    }
     final text = junction.action(english).replaceFirst(RegExp(r'[.!?]+$'), '');
     return text[0].toLowerCase() + text.substring(1);
   }
@@ -1870,9 +1875,9 @@ class VoiceGuidance {
   /// surprise right after the macro.
   String? _announceJunction(RouteBigJunction junction, double remaining,
       {required bool english, bool repeat = false}) {
-    final text = _bigJunction.announce(junction, remaining,
-        english: english, repeat: repeat);
     final following = _afterJunction(junction, english);
+    final text = _bigJunction.announce(junction, remaining,
+        english: english, repeat: repeat, addsTurn: following != null);
     if (text == null || following == null) return text;
     return '${text.replaceFirst(RegExp(r'[.!?]+$'), '')}, $following.';
   }
@@ -2248,12 +2253,19 @@ class VoiceGuidance {
     const maximumTurnDegrees = 135.0;
     const duplicateDistanceMeters = 25.0;
     final result = <_GuidanceManeuver>[];
-    final protectedDistances = route.maneuvers
+    final maneuverDistances = route.maneuvers
         .map(
           (maneuver) => _projectOntoRoute(route.points, maneuver.location)
               .distanceAlongRoute,
         )
         .toList(growable: false);
+    // A silent notification (mode change) must not hide a real corner (#338).
+    final protectedDistances = [
+      for (var i = 0; i < maneuverDistances.length; i++)
+        if (route.maneuvers[i].type != 'notification' ||
+            _isRelevant(route.maneuvers[i]))
+          maneuverDistances[i]
+    ];
     var routeDistance = 0.0;
 
     for (var index = 1; index < route.points.length - 1; index++) {
@@ -2308,6 +2320,130 @@ class VoiceGuidance {
         ),
         routeDistance,
       ));
+    }
+    result.addAll(
+        _roundedCurves(route, maneuverDistances, protectedDistances, result));
+    return result;
+  }
+
+  /// Tight curves drawn with several points (#332, Richelstraße): no single
+  /// point is a clear corner, and OSRM has no step without a routable branch.
+  /// Wide road bends stay silent, the rider simply follows them.
+  static List<_GuidanceManeuver> _roundedCurves(
+    CycleRoute route,
+    List<double> maneuverDistances,
+    List<double> protectedDistances,
+    List<_GuidanceManeuver> corners,
+  ) {
+    const maximumCurveMeters = 20.0;
+    // A cycle path turning off at a junction bends more gently (#338,
+    // Agnes-Bernauer-Straße), while a road like that is simply followed.
+    const maximumCyclewayCurveMeters = 35.0;
+    const legMeters = 10.0;
+    const minimumTurnDegrees = 70.0;
+    const maximumTurnDegrees = 135.0;
+    const duplicateDistanceMeters = 25.0;
+    final points = route.points;
+    if (points.length < 4) return const [];
+
+    // Metres on a local plane; whole-metre distances are too coarse here.
+    final metersPerLon = 111320.0 * cos(points.first.latitude * pi / 180);
+    final plane = [
+      for (final point in points)
+        Point<double>((point.longitude - points.first.longitude) * metersPerLon,
+            (point.latitude - points.first.latitude) * 111320.0)
+    ];
+    final along = <double>[0];
+    // Same measure as the other maneuvers, for the resulting distance.
+    final routeDistances = <double>[0];
+    for (var i = 1; i < points.length; i++) {
+      along.add(along.last + plane[i].distanceTo(plane[i - 1]));
+      routeDistances.add(routeDistances.last +
+          const Distance().as(LengthUnit.Meter, points[i - 1], points[i]));
+    }
+    Point<double> at(double target) {
+      var i = 1;
+      while (i < plane.length - 1 && along[i] < target) i++;
+      final length = along[i] - along[i - 1];
+      final fraction = length == 0 ? 0.0 : (target - along[i - 1]) / length;
+      return plane[i - 1] + (plane[i] - plane[i - 1]) * fraction;
+    }
+
+    // Inside a roundabout the bend belongs to the roundabout instruction.
+    final roundabouts = <_RouteInterval>[
+      for (var i = 0; i < route.maneuvers.length; i++)
+        if (const {'roundabout', 'rotary'}.contains(route.maneuvers[i].type))
+          _RouteInterval(
+              maneuverDistances[i],
+              i + 1 < maneuverDistances.length
+                  ? maneuverDistances[i + 1]
+                  : routeDistances.last)
+    ];
+
+    bool onCycleway(double distance) {
+      final index =
+          maneuverDistances.lastIndexWhere((start) => start <= distance);
+      return index >= 0 &&
+          route.maneuvers[index].wayType == RouteWayType.cycleway;
+    }
+
+    final result = <_GuidanceManeuver>[];
+    // Tight curves first: they keep their exact start.
+    for (final limit in const [
+      maximumCurveMeters,
+      maximumCyclewayCurveMeters
+    ]) {
+      var first = 1;
+      while (first < points.length - 2) {
+        int? curveEnd;
+        var curveTurn = 0.0;
+        if (along[first] >= legMeters &&
+            (limit == maximumCurveMeters ||
+                onCycleway(routeDistances[first]))) {
+          final incoming = plane[first] - at(along[first] - legMeters);
+          for (var last = first + 1;
+              last < points.length - 1 &&
+                  along[last] - along[first] <= limit &&
+                  along.last - along[last] >= legMeters;
+              last++) {
+            final outgoing = at(along[last] + legMeters) - plane[last];
+            final turn = atan2(
+                  incoming.x * outgoing.y - incoming.y * outgoing.x,
+                  incoming.x * outgoing.x + incoming.y * outgoing.y,
+                ) *
+                180 /
+                pi;
+            if (turn.abs() >= minimumTurnDegrees &&
+                turn.abs() <= maximumTurnDegrees) {
+              curveEnd = last;
+              curveTurn = turn;
+              break;
+            }
+          }
+        }
+        if (curveEnd == null) {
+          first++;
+          continue;
+        }
+        final start = routeDistances[first];
+        final end = routeDistances[curveEnd];
+        bool near(double distance) =>
+            distance > start - duplicateDistanceMeters &&
+            distance < end + duplicateDistanceMeters;
+        if (!protectedDistances.any(near) &&
+            ![...corners, ...result].any((c) => near(c.routeDistance)) &&
+            !roundabouts.any((r) => r.contains(start))) {
+          result.add(_GuidanceManeuver(
+            RouteManeuver(
+              location: points[first],
+              type: 'turn',
+              modifier: curveTurn < 0 ? 'right' : 'left',
+            ),
+            start,
+          ));
+        }
+        first = curveEnd + 1;
+      }
     }
     return result;
   }

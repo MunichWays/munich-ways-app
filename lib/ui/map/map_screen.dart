@@ -1,6 +1,7 @@
 import 'package:munich_ways/ui/street_details/street_details_sheet.dart';
 import 'package:munich_ways/ui/street_details/rated_way_details_sheet.dart';
 import 'package:munich_ways/model/rated_way.dart';
+import 'package:munich_ways/model/geo_link.dart';
 import 'package:munich_ways/model/gpx_import_exception.dart';
 import 'package:munich_ways/api/route_transfer_io.dart';
 import 'package:munich_ways/model/route_transfer.dart';
@@ -87,6 +88,8 @@ import 'package:munich_ways/ui/theme.dart';
 import 'package:munich_ways/ui/map/first_instruction_gate.dart';
 import 'package:munich_ways/ui/map/gps_quality_warning.dart';
 import 'package:munich_ways/ui/map/navigation_speech_queue.dart';
+import 'package:munich_ways/ui/place_search/place_search_result.dart';
+import 'package:munich_ways/ui/place_search/place_search_sheet.dart';
 import 'package:provider/provider.dart';
 
 class MapScreen extends StatefulWidget {
@@ -643,6 +646,103 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   StreamSubscription<Future<RouteTransfer>>? _transferSubscription;
   bool _transferDialogOpen = false;
   RouteTransfer? _deferredTransfer;
+  StreamSubscription<GeoLink>? _destinationSubscription;
+  GeoLink? _deferredDestination;
+  int _destinationRequest = 0;
+
+  /// Takes over an address or coordinates opened in another app (#337). The
+  /// route is calculated and shown; navigation starts only by an explicit tap.
+  Future<void> _receiveDestination(GeoLink link) async {
+    if (!mounted) return;
+    if (!widget.startupInteractionsEnabled) {
+      _deferredDestination = link;
+      return;
+    }
+    final request = ++_destinationRequest;
+    final model = mapViewModel;
+    if (link.isEmpty) {
+      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+          content: Text(context.l10n.isEnglish
+              ? 'The link contains no address.'
+              : 'Der Link enthält keine Adresse.')));
+      return;
+    }
+    // Close open sheets and dialogs, also those of a previous link.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (model.navigationStarted && !await _confirmNewDestination(link)) return;
+    if (!mounted || request != _destinationRequest) return;
+
+    var place = link.place;
+    if (place == null) {
+      final latest = _latestPosition;
+      final result = await showPlaceSearchSheet(
+        context,
+        initialQuery: link.query,
+        searchCenter: link.near ??
+            (latest == null
+                ? null
+                : latlong2.LatLng(latest.latitude, latest.longitude)),
+        showRoutePlannerOption: false,
+        enableSpeechInput: !model.navigationStarted,
+      );
+      if (!mounted || request != _destinationRequest) return;
+      if (result == PlaceSearchSheetResult.selectOnMap) _promptMapSelection();
+      if (result is! Place) return;
+      place = result;
+    }
+    if (model.navigationStarted) _endRoute(model);
+    // Its hint would otherwise stay on the map.
+    if (_pendingRouteEndpointMove != null) {
+      scaffoldMessengerKey.currentState?.hideCurrentSnackBar();
+    }
+    setState(() {
+      _nameNextMapSelection = false;
+      _pendingRouteMapSelection = null;
+      _pendingRouteEndpointMove = null;
+    });
+    model.setDestination(place);
+  }
+
+  Future<bool> _confirmNewDestination(GeoLink link) async {
+    final english = context.l10n.isEnglish;
+    final position = link.place?.latLng;
+    final name = link.query ??
+        link.place?.displayName ??
+        '${position!.latitude.toStringAsFixed(5)}, '
+            '${position.longitude.toStringAsFixed(5)}';
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            scrollable: true,
+            title: Text(english
+                ? 'Replace current destination?'
+                : 'Aktuelles Ziel ersetzen?'),
+            content: Text(english
+                ? 'This ends the current navigation. New destination:\n$name'
+                : 'Die laufende Navigation wird beendet. Neues Ziel:\n$name'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(english ? 'Keep navigating' : 'Weiter navigieren'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(english ? 'Replace' : 'Ersetzen'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  /// The next long press on the map becomes the destination.
+  void _promptMapSelection() {
+    _nameNextMapSelection = true;
+    scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+        content: Text(context.l10n
+            .tr('Gewünschtes Ziel auf der Karte lange antippen.'))));
+  }
+
   Future<void> _receiveTransfer(Future<RouteTransfer> incoming) async {
     if (_transferDialogOpen) {
       try {
@@ -664,7 +764,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (error) {
       if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
             content: Text(error is GpxImportException
                 ? error.userMessage(english: context.l10n.isEnglish)
                 : error is ExpiredRouteLinkException
@@ -689,6 +789,12 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
         if (mounted) unawaited(_receiveTransfer(Future.value(transfer)));
       });
     }
+    if (widget.startupInteractionsEnabled && _deferredDestination != null) {
+      final destination = _deferredDestination!;
+      _deferredDestination = null;
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => unawaited(_receiveDestination(destination)));
+    }
   }
 
   @override
@@ -697,6 +803,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _transferSubscription = RouteTransferIo.instance.incoming
         .listen((value) => unawaited(_receiveTransfer(value)));
+    _destinationSubscription = RouteTransferIo.instance.destinations
+        .listen((link) => unawaited(_receiveDestination(link)));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) RouteTransferIo.instance.start();
     });
@@ -884,6 +992,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _transferSubscription?.cancel();
+    _destinationSubscription?.cancel();
     _navigationRemaining.dispose();
     _appReviewPrompt.dispose();
     _locationSubscription?.cancel();
@@ -1998,18 +2107,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
                               onNearbySelected: (type) =>
                                   _navigateToNearbyPoi(model, type),
                               showNearby: _showNearbyPois,
-                              onSelectOnMap: () {
-                                _nameNextMapSelection = true;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      context.l10n.tr(
-                                        'Gewünschtes Ziel auf der Karte lange antippen.',
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
+                              onSelectOnMap: _promptMapSelection,
                               onShowInfo: () => _showInfo(context),
                               onToggleAttribution: () => setState(() {
                                 _mapAttributionExpanded =
@@ -3723,33 +3821,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     if (!mounted) return;
 
     final pendingSelection = _pendingRouteMapSelection;
-    final shouldNamePlace = _nameNextMapSelection || pendingSelection != null;
     _nameNextMapSelection = false;
-    if (!shouldNamePlace) {
-      final place = Place(null, position);
-      final addToDisplayedRoute = !model.navigationStarted &&
-          model.route.state == MapRouteState.SHOWN &&
-          model.destination != null;
-      if (addToDisplayedRoute) {
-        model.setRoutePlan(
-          start: model.routeStart,
-          stops: [...model.waypoints, place],
-          destination: model.destination!,
-        );
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.l10n.isEnglish
-                  ? 'Intermediate stop added.'
-                  : 'Zwischenziel hinzugefügt.',
-            ),
-          ),
-        );
-      } else {
-        model.setDestination(place);
-      }
-      return;
-    }
 
     var enteredName = '';
     final name = await showDialog<String>(
@@ -3842,6 +3914,7 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
     final endpointMove = _pendingRouteEndpointMove;
     if (endpointMove != null) {
       setState(() => _pendingRouteEndpointMove = null);
+      scaffoldMessengerKey.currentState?.hideCurrentSnackBar();
       final destination = model.destination;
       if (destination == null) return;
       final place = Place(null, position);
@@ -3911,6 +3984,15 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
           stops: [...model.waypoints, Place(null, position)],
           destination: model.destination!,
         );
+        scaffoldMessengerKey.currentState?.showSnackBar(
+          SnackBar(
+            content: Text(
+              context.l10n.isEnglish
+                  ? 'Intermediate stop added.'
+                  : 'Zwischenziel hinzugefügt.',
+            ),
+          ),
+        );
         return;
       case MapLongPressAction.moveStart:
         _beginEndpointMove(_RouteEndpointMove.start);
@@ -3923,7 +4005,8 @@ class _MapScreenState extends State<MapScreen> with WidgetsBindingObserver {
 
   void _beginEndpointMove(_RouteEndpointMove endpoint) {
     setState(() => _pendingRouteEndpointMove = endpoint);
-    ScaffoldMessenger.of(context).showSnackBar(
+    // Stays visible because of its action until the point is picked.
+    scaffoldMessengerKey.currentState?.showSnackBar(
       SnackBar(
         content: Text(
           endpoint == _RouteEndpointMove.start

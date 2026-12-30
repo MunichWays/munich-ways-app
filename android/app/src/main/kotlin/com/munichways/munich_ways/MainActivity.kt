@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -14,6 +15,15 @@ class MainActivity : FlutterActivity() {
     private var routeChannel: MethodChannel? = null
     private var routeClientReady = false
     private var pendingRoute: Any? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // After the process was killed Android recreates the activity with its
+        // first intent. An address opened days ago must not come up again.
+        if (savedInstanceState != null && intent?.data?.scheme == "geo") {
+            intent = Intent(Intent.ACTION_MAIN)
+        }
+        super.onCreate(savedInstanceState)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

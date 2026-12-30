@@ -98,6 +98,25 @@ void main() {
     expect(spoken.where((s) => s.startsWith('An der gro\u00dfen Kreuzung')),
         isEmpty);
   });
+  for (final speed in [4.0, 5.5, 7.0]) {
+    test('the junction prompt does not cut off the combined one at $speed m/s',
+        () {
+      final route = load('kobell-junction');
+      final junction = route.bigJunctions.single;
+      final voice = VoiceGuidance()..setRoute(route);
+      final spoken = <String>[];
+      for (var distance = 0.0;
+          distance < junction.entryDistance;
+          distance += speed) {
+        final instruction = voice.update(at(route, distance),
+            english: false, speedMetersPerSecond: speed);
+        if (instruction != null) spoken.add(instruction);
+      }
+      expect(spoken.last, startsWith('Hier '));
+      expect(spoken.last,
+          contains('danach an der gro\u00dfen Kreuzung geradeaus'));
+    });
+  }
   for (final gap in [35.0, 36.0, 75.0, 76.0]) {
     test(
         'combined prompt boundary at $gap meters and no predicted early handover',

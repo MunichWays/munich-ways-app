@@ -11,11 +11,16 @@ import 'package:munich_ways/ui/place_search/place_search_result.dart';
 import 'package:munich_ways/ui/place_search/place_search_screen_model.dart';
 import 'package:provider/provider.dart';
 
+/// An [initialQuery] from another app is searched at once. A single match is
+/// returned without a further tap; otherwise results or a hint are shown and
+/// the text can be edited.
 Future<Object?> showPlaceSearchSheet(
   BuildContext context, {
   LatLng? searchCenter,
   bool showRoutePlannerOption = true,
   bool enableSpeechInput = true,
+  String? initialQuery,
+  @visibleForTesting PlaceSearchScreenViewModel Function()? createViewModel,
 }) async {
   final sheetController = DraggableScrollableController();
   ModalRoute<Object?>? sheetRoute;
@@ -29,10 +34,12 @@ Future<Object?> showPlaceSearchSheet(
       builder: (ctx) {
         sheetRoute = ModalRoute.of<Object?>(ctx);
         return ChangeNotifierProvider<PlaceSearchScreenViewModel>(
-          create: (_) => PlaceSearchScreenViewModel(
-            recentSearchesRepo: recentSearchesRepo,
-            searchCenter: searchCenter,
-          ),
+          create: (_) =>
+              createViewModel?.call() ??
+              PlaceSearchScreenViewModel(
+                recentSearchesRepo: recentSearchesRepo,
+                searchCenter: searchCenter,
+              ),
           child: DraggableScrollableSheet(
             controller: sheetController,
             expand: false,
@@ -46,6 +53,7 @@ Future<Object?> showPlaceSearchSheet(
               child: _PlaceSearchSheet(
                 showRoutePlannerOption: showRoutePlannerOption,
                 enableSpeechInput: enableSpeechInput,
+                initialQuery: initialQuery,
                 scrollController: scrollController,
                 sheetController: sheetController,
               ),
@@ -67,12 +75,14 @@ class _PlaceSearchSheet extends StatefulWidget {
   const _PlaceSearchSheet({
     required this.showRoutePlannerOption,
     required this.enableSpeechInput,
+    required this.initialQuery,
     required this.scrollController,
     required this.sheetController,
   });
 
   final bool showRoutePlannerOption;
   final bool enableSpeechInput;
+  final String? initialQuery;
   final ScrollController scrollController;
   final DraggableScrollableController sheetController;
 
@@ -91,6 +101,26 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
   void initState() {
     super.initState();
     _searchFocusNode.addListener(_handleSearchFocus);
+    if (widget.initialQuery case final query?) {
+      _query.text = query;
+      _hasQuery = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_searchInitialQuery(query));
+      });
+    }
+  }
+
+  Future<void> _searchInitialQuery(String query) async {
+    final model = context.read<PlaceSearchScreenViewModel>();
+    await model.startSearch(query);
+    // Meanwhile the text may have been edited or the sheet closed.
+    if (!mounted ||
+        _query.text != query ||
+        ModalRoute.of(context)?.isCurrent != true) return;
+    final match = model.unambiguousMatch(query);
+    if (match == null) return;
+    model.addToRecentSearches(match);
+    Navigator.of(context).pop(match);
   }
 
   void _handleSearchFocus() {
@@ -209,7 +239,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
                             child: TextField(
                               controller: _query,
                               focusNode: _searchFocusNode,
-                              autofocus: true,
+                              autofocus: widget.initialQuery == null,
                               decoration: InputDecoration(
                                 labelText: context.l10n.tr('Ziel suchen'),
                                 border: InputBorder.none,

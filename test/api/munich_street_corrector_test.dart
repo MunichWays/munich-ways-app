@@ -24,6 +24,14 @@ void main() {
     expect(correction?.displayName, 'Marienplatz');
   });
 
+  test('corrects a typo with the bundled street list', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final correction =
+        await MunichStreetCorrector().correct('Margot-Linsert-Strase');
+
+    expect(correction?.query, 'Margot-Linsert-Str., München');
+  });
+
   test('does not guess unrelated input', () async {
     expect(await corrector.correct('hjkhkhjk'), isNull);
   });

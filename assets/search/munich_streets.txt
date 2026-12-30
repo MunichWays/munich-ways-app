@@ -186,6 +186,7 @@ Am Eulenhorst
 Am Fesenacker
 Am Feuerbächl
 Am Frauenholz
+Am Freihamer Park
 Am Gänsebühel
 Am Gasteig
 Am Gemeindewald
@@ -2267,7 +2268,6 @@ Heckenacker
 Heckenhofer Str.
 Heckenrosenstr.
 Heckenstallerstr.
-Heckenstallertunnel
 Heckscherstr.
 Hederichstr.
 Hedwig-Dransfeld-Allee
@@ -3620,6 +3620,7 @@ Margarethe-Selenka-Str.
 Margit-Schramm-Str.
 Margot-Hielscher-Str.
 Margot-Kalinke-Str.
+Margot-Linsert-Str.
 Maria-Arndts-Str.
 Maria-Birnbaum-Str.
 Mariabrunner Str.

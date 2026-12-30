@@ -7,11 +7,17 @@ import '../../common/logger_setup.dart';
 class BigJunctionGuidance {
   static const firstAnnouncementDistanceMeters = 120.0;
   static const secondAnnouncementDistanceMeters = 40.0;
+
+  /// Riding distance after "Hier rechts, danach an der großen Kreuzung ..."
+  /// before the junction gets its own prompt. That sentence takes 5-7 s; the
+  /// 40 m prompt right after the turn cut it off (field logs 01./02.12.2026).
+  static const combinedPromptDistanceMeters = 50.0;
   List<RouteBigJunction> _junctions = const [];
   final Set<String> _armed = {},
       _completed = {},
       _firstAnnounced = {},
       _secondAnnounced = {};
+  final Map<String, double> _combinedAt = {};
   RouteBigJunction? _active;
   DateTime? _lastFix;
   LatLng? _lastInside;
@@ -141,6 +147,7 @@ class BigJunctionGuidance {
     _completed.clear();
     _firstAnnounced.clear();
     _secondAnnounced.clear();
+    _combinedAt.clear();
     _active = null;
     _lastFix = null;
     _lastInside = null;
@@ -237,8 +244,19 @@ class BigJunctionGuidance {
     return correct ? current.exitDistance : null;
   }
 
+  /// The prompt of a preceding turn also names [junction], [remaining] metres
+  /// ahead.
+  void announcedWithTurn(RouteBigJunction junction, double remaining) {
+    final id = junction.occurrenceId;
+    _combinedAt[id] = remaining;
+    _firstAnnounced.add(id);
+    if (remaining <= secondAnnouncementDistanceMeters) _secondAnnounced.add(id);
+  }
+
+  /// [addsTurn]: the prompt also names a turn right after the crossing. After
+  /// a combined prompt it is then only delayed, not dropped as a repetition.
   String? announce(RouteBigJunction junction, double remaining,
-      {required bool english, bool repeat = false}) {
+      {required bool english, bool repeat = false, bool addsTurn = false}) {
     if (quiet ||
         wrongExit ||
         _completed.contains(junction.occurrenceId) ||
@@ -246,8 +264,12 @@ class BigJunctionGuidance {
         remaining > firstAnnouncementDistanceMeters) return null;
     final id = junction.occurrenceId;
     if (!repeat) {
+      final combinedAt = _combinedAt[id];
+      final justAnnounced = combinedAt != null &&
+          combinedAt - remaining < combinedPromptDistanceMeters;
       if (remaining <= secondAnnouncementDistanceMeters) {
-        if (!_secondAnnounced.add(id)) return null;
+        if (justAnnounced && addsTurn) return null;
+        if (!_secondAnnounced.add(id) || justAnnounced) return null;
         _firstAnnounced.add(id);
       } else if (!_firstAnnounced.add(id)) {
         return null;
