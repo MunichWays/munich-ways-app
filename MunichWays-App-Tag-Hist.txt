@@ -2,14 +2,17 @@ git switch master
 git pull
 
 -------------------------------------------------------------------
-Test 30.12.2026: 3.3.1+110 – Bugfix-Finetuning: Ansagen und Adresssuche
+Test 30.12.2026: 3.3.1+110 – Bugfix-Finetuning: Ansagen, Adresssuche, Adressen aus anderen Apps
 -------------------------------------------------------------------
-- b110: MunichWays als Karten-App für Adressen aus anderen Apps, z. B. Kontakte (Android) #337
-- b110: Favoriten, letzte Ziele und Routen in der Adresssuche finden, auch per Spracheingabe und offline #336
-- b110: Straßenverzeichnis München aktualisiert, Abgleich per Skript #339
-- b110: Ansagen: enge Kurven #332, erste Abbiegung nach dem Start #338, große Kreuzung nach "danach ..." nicht mehr abgeschnitten
-- b110: Hinweise auf der Karte erscheinen wieder (RadlNavi-Link nicht ladbar, Zwischenziel, Start/Ziel verschieben)
-- b110: Radkarte nach Kachel-Aktualisierung nicht mehr leer, Querungen gelb wie RadlNavi #340
+- b110 Adressen aus anderen Apps (nur Android): Adresse z. B. in Kontakten oder Kalender antippen, MunichWays auswählen, Route wird angezeigt; Navigation startet erst per Tipp, laufende Navigation wird nur nach Rückfrage ersetzt #337
+- b110 Adresssuche findet auch Favoriten, letzte Ziele und gespeicherte Routen: beim Tippen, per Spracheingabe und offline, auch ähnlich klingende Namen (Marena findet Marina) #336
+- b110 Adresssuche: Adresse bleibt beim Umbenennen von Favoriten erhalten, verständlicher Hinweis statt technischer Fehlermeldung ohne Internet #336
+- b110 Ansagen: enge gerundete Kurven werden angesagt, auch ohne Abzweigung (z. B. Richelstraße) #332
+- b110 Ansagen: erste Abbiegung direkt nach dem Start, z. B. vom Haus auf den Radweg; mehr Straßennamen bei "danach ..." #338
+- b110 Ansagen: große Kreuzung kurz nach einer Abbiegung wird vollständig angesagt, Satz nicht mehr abgeschnitten
+- b110 Straßenverzeichnis München für die Tippfehler-Korrektur aktualisiert (Stand 30.12.2026) #339
+- b110 Hinweise auf der Karte erscheinen wieder: RadlNavi-Link nicht ladbar, Zwischenziel hinzugefügt, Start/Ziel verschieben
+- b110 Radkarte: Bewertungslinien in Bayern fehlen nach einer Karten-Aktualisierung nicht mehr; Querungen von Straßen und Bahnlinien gelb statt grün #340
 -------------------------------------------------------------------
 Test 14.12.2026: 3.3.1+109 – Details-Verbesserungen
 -------------------------------------------------------------------

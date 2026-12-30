@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.1+110 - December 2026
+* Android: open an address from other apps, such as Contacts or Calendar, in MunichWays. The route is shown; navigation starts by a tap, and a running navigation is replaced only after confirmation (#337).
+* Address search also finds favourites, recent destinations and saved routes, by typing or voice and offline (#336); clear message when the search is unavailable; updated Munich street directory for typo correction (#339).
+* Voice guidance: tight rounded curves (#332), the first turn right after the start (#338), and complete announcements when a large junction follows a turn.
+* Map hints appear again: route link that cannot be opened, intermediate stop added, moving start or destination.
+* Cycling map: rating lines in Bavaria no longer disappear after a map update; crossings of roads and railways are yellow instead of green (#340).
+
 ## 3.3.1+109 - December 2026
 * iOS: fixed the crash on launch with apps built for iOS 27 by adopting the scene lifecycle; opening GPX files with "Open in MunichWays" moved along with it (#329).
 
