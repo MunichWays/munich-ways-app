@@ -2,6 +2,15 @@ git switch master
 git pull
 
 -------------------------------------------------------------------
+Test 30.12.2026: 3.3.1+110 – Bugfix-Finetuning: Ansagen und Adresssuche
+-------------------------------------------------------------------
+- b110: MunichWays als Karten-App für Adressen aus anderen Apps, z. B. Kontakte (Android) #337
+- b110: Favoriten, letzte Ziele und Routen in der Adresssuche finden, auch per Spracheingabe und offline #336
+- b110: Straßenverzeichnis München aktualisiert, Abgleich per Skript #339
+- b110: Ansagen: enge Kurven #332, erste Abbiegung nach dem Start #338, große Kreuzung nach "danach ..." nicht mehr abgeschnitten
+- b110: Hinweise auf der Karte erscheinen wieder (RadlNavi-Link nicht ladbar, Zwischenziel, Start/Ziel verschieben)
+- b110: Radkarte nach Kachel-Aktualisierung nicht mehr leer, Querungen gelb wie RadlNavi #340
+-------------------------------------------------------------------
 Test 14.12.2026: 3.3.1+109 – Details-Verbesserungen
 -------------------------------------------------------------------
 - b109: iOS-Absturz beim Start (iOS-27-SDK) behoben: UIScene-Lifecycle, GPX "Öffnen in" über SceneDelegate #329
