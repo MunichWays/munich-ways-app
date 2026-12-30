@@ -236,7 +236,7 @@ void main() {
     await model.startSearch('Marienplatz');
 
     expect(model.loading, isFalse);
-    expect(model.errorMsg, contains('Fehler'));
+    expect(model.errorMsg, contains('Adresssuche nicht erreichbar'));
   });
 
   test('uses Nominatim when primary address search fails', () async {

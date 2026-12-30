@@ -49,31 +49,44 @@ class _PlaceSearchBodyState extends State<PlaceSearchBody> {
 
   @override
   Widget build(BuildContext context) {
-    if (model.loading) {
-      return const Center(
-        child: SizedBox(
-          width: 32,
-          height: 32,
-          child: CircularProgressIndicator(strokeWidth: 3),
-        ),
-      );
-    }
+    final savedMatches =
+        model.savedMatches(includeRoutes: widget.showSavedRoutes);
+    const progress = Center(
+      child: SizedBox(
+        width: 32,
+        height: 32,
+        child: CircularProgressIndicator(strokeWidth: 3),
+      ),
+    );
+    if (model.loading && savedMatches.isEmpty) return progress;
 
-    final children = <Widget>[];
+    final children = <Widget>[
+      for (final match in savedMatches) ...[
+        _savedMatchTile(context, match),
+        const Divider(height: 1),
+      ],
+    ];
     var showAttribution = false;
 
-    if (model.errorMsg != null) {
+    if (model.loading) {
+      children.add(const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: progress,
+      ));
+    } else if (model.errorMsg != null) {
       children.add(
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: Text(
-            model.errorMsg!,
+            context.l10n.tr(model.errorMsg!),
             style: Theme.of(context).textTheme.bodyLarge,
             textAlign: TextAlign.center,
           ),
         ),
       );
-      children.addAll(_savedPlaceWidgets(context, model));
+      if (savedMatches.isEmpty) {
+        children.addAll(_savedPlaceWidgets(context, model));
+      }
     } else if (model.places.isNotEmpty) {
       if (model.correctedQuery case final correctedQuery?) {
         children.add(
@@ -85,11 +98,16 @@ class _PlaceSearchBodyState extends State<PlaceSearchBody> {
           ),
         );
       }
-      for (var i = 0; i < model.places.length; i++) {
+      final places = model.places
+          .where((place) => !savedMatches
+              .whereType<Place>()
+              .any((saved) => model.isSamePlace(saved, place)))
+          .toList(growable: false);
+      for (var i = 0; i < places.length; i++) {
         if (i > 0) {
           children.add(const Divider(height: 1));
         }
-        final place = model.places[i];
+        final place = places[i];
         children.add(
           ListTile(
             dense: true,
@@ -122,7 +140,7 @@ class _PlaceSearchBodyState extends State<PlaceSearchBody> {
         );
       }
       showAttribution = true;
-    } else {
+    } else if (savedMatches.isEmpty) {
       if (!model.isFirstSearch) {
         children.add(
           Padding(
@@ -156,6 +174,54 @@ class _PlaceSearchBodyState extends State<PlaceSearchBody> {
           )
         : results;
     return content;
+  }
+
+  Widget _savedMatchTile(BuildContext context, Object item) {
+    final english = context.l10n.isEnglish;
+    final (label, detail) = switch (item) {
+      Place place => (_savedPlaceLabel(place), place.address),
+      SavedRoute route => (route.name, _routeDetail(route, english)),
+      _ => ('', null),
+    };
+    final favorite = item is Place
+        ? model.isFavorite(item)
+        : (item as SavedRoute).isFavorite;
+    // The same symbols as the sections of the saved entries.
+    final (icon, color, kind) = favorite
+        ? (Icons.star, Colors.amber, english ? 'Favorite' : 'Favorit')
+        : item is SavedRoute
+            ? (Icons.route, AppColors.munichWaysOrange, 'Route')
+            : (
+                Icons.history,
+                AppColors.munichWaysBlue,
+                context.l10n.tr('Letzte Ziele')
+              );
+    return ListTile(
+      dense: true,
+      tileColor: favorite ? AppColors.favoriteHighlightFor(context) : null,
+      leading: Icon(icon, color: color, semanticLabel: kind),
+      title: Text(
+        label,
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w500,
+            ),
+      ),
+      subtitle: detail == null ? null : Text(detail),
+      trailing: Icon(
+        Icons.chevron_right,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+        semanticLabel: context.l10n.selectDestination(label),
+      ),
+      onTap: () => item is Place
+          ? _selectPlace(context, model, item)
+          : widget._completeSelection(context, item),
+    );
+  }
+
+  String _routeDetail(SavedRoute route, bool english) {
+    final destination = route.destination.displayName?.trim() ?? '';
+    if (destination.isEmpty || destination == route.name) return 'Route';
+    return english ? 'Route to $destination' : 'Route nach $destination';
   }
 
   Widget _buildAttribution(BuildContext context) {
