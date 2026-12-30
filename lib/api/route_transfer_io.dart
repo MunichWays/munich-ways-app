@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
+import 'package:munich_ways/model/geo_link.dart';
 import 'package:munich_ways/model/route_transfer.dart';
 
 class ExpiredRouteLinkException extends FormatException {
@@ -19,6 +20,10 @@ class RouteTransferIo {
   static const channel = MethodChannel('com.munichways/route_transfer');
   final _incoming = StreamController<Future<RouteTransfer>>.broadcast();
   Stream<Future<RouteTransfer>> get incoming => _incoming.stream;
+  final _destinations = StreamController<GeoLink>.broadcast();
+
+  /// Addresses and coordinates opened from other apps (Android only).
+  Stream<GeoLink> get destinations => _destinations.stream;
   StreamSubscription<Uri>? _links;
   bool _started = false;
   Uri? _lastLink;
@@ -28,14 +33,19 @@ class RouteTransferIo {
     _started = true;
     final links = AppLinks();
     _links = links.uriLinkStream.listen((uri) {
-      if (sharedId(uri) == null) return;
+      final destination = GeoLink.parse(uri);
+      if (destination == null && sharedId(uri) == null) return;
       final now = DateTime.now();
       if (_lastLink == uri &&
           _lastLinkAt != null &&
           now.difference(_lastLinkAt!) < const Duration(seconds: 2)) return;
       _lastLink = uri;
       _lastLinkAt = now;
-      _incoming.add(loadLink(uri));
+      if (destination != null) {
+        _destinations.add(destination);
+      } else {
+        _incoming.add(loadLink(uri));
+      }
     }, onError: (_) {/* Explicit retry remains available through import. */});
     channel.setMethodCallHandler((call) async {
       if (call.method == 'gpx') _incoming.add(_decodeNative(call.arguments));

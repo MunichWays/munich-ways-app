@@ -79,6 +79,10 @@ is not evidence that the device has no recognition service.
   (`saved_search.dart`), also by similar-sounding names. They appear before and
   independently of provider results; never send a saved name to a provider.
   Renaming keeps the former address in the place.
+- Android `geo:` links from other apps go through `GeoLinkActivity` to the one
+  `MainActivity`; `GeoLink` parses them. They only show the route. Navigation
+  starts by an explicit tap, and a running navigation is replaced only after
+  confirmation.
 - Before a user-facing release, compare the Munich street directory used for typo
   correction with `dart run tool/update_munich_streets.dart`; apply plausible
   changes with `--write` (see `assets/search/README.md`).

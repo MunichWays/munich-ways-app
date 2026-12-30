@@ -210,6 +210,17 @@ class PlaceSearchScreenViewModel extends ChangeNotifier {
     }
   }
 
+  /// The result meant by a complete address, or null if there is a choice.
+  Place? unambiguousMatch(String query) {
+    if (loading || errorMsg != null || correctedQuery != null) return null;
+    if (places.length == 1) return places.single;
+    final exact = places
+        .where((place) => PlaceSearchQuery.isAddressOf(
+            place.displayName ?? '', place.searchAddress, query))
+        .toList(growable: false);
+    return exact.length == 1 ? exact.single : null;
+  }
+
   static bool _matchesName(Place place, String query) {
     final key = PlaceSearchQuery.nameKey(query);
     return [
