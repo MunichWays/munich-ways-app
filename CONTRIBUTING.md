@@ -75,6 +75,9 @@ is not evidence that the device has no recognition service.
   or an optional request failure.
 - Keep Nominatim alternative names with the canonical destination and coordinates.
   Saved favorites and recent destinations remain compatible with older data.
+- Before a user-facing release, compare the Munich street directory used for typo
+  correction with `dart run tool/update_munich_streets.dart`; apply plausible
+  changes with `--write` (see `assets/search/README.md`).
 - Query cancellation and replacement govern both results and provider attribution.
   Empty input must end loading and invalidate a pending request.
 - See `docs/analysis/245-adresssuche-pois-alternativnamen.md` for current scope,

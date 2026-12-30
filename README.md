@@ -127,6 +127,10 @@ Vor einem Release auch das gebündelte RadlVorrang-Netz bei Bedarf aktualisieren
 in VS Code **Terminal > Run Task... > RadlVorrang-Netz aktualisieren**. Die
 Änderung in `assets/radlnetz/` prüfen und zusammen mit dem Release committen.
 
+Ebenso das Münchner Straßenverzeichnis der Adresssuche abgleichen:
+`dart run tool/update_munich_streets.dart` zeigt neue und weggefallene Straßen,
+mit `--write` wird die Liste in `assets/search/` aktualisiert.
+
 ### iOS
 
 #### Github Actions
