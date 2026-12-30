@@ -1821,11 +1821,10 @@ class VoiceGuidance {
     if (!linkedNext) return first;
 
     if (nextJunction != null) {
-      // The combined sentence is an actual advance prompt. Consume its current
-      // threshold so the next GPS fix does not interrupt it with the same text.
-      _bigJunction.announce(
-          nextJunction, nextJunction.entryDistance - _routeProgress,
-          english: english);
+      // The combined sentence is an actual advance prompt: a junction prompt
+      // right after the turn must not interrupt it with the same text.
+      _bigJunction.announcedWithTurn(
+          nextJunction, nextJunction.entryDistance - _routeProgress);
     }
     // With some distance between the turns there is time for the road name.
     final nextAction =
@@ -1876,9 +1875,9 @@ class VoiceGuidance {
   /// surprise right after the macro.
   String? _announceJunction(RouteBigJunction junction, double remaining,
       {required bool english, bool repeat = false}) {
-    final text = _bigJunction.announce(junction, remaining,
-        english: english, repeat: repeat);
     final following = _afterJunction(junction, english);
+    final text = _bigJunction.announce(junction, remaining,
+        english: english, repeat: repeat, addsTurn: following != null);
     if (text == null || following == null) return text;
     return '${text.replaceFirst(RegExp(r'[.!?]+$'), '')}, $following.';
   }

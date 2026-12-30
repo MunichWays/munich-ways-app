@@ -429,6 +429,30 @@ void main() {
     expect(state.announce(j, 30, english: true), isNull);
   });
 
+  test('after a combined turn prompt the junction prompt waits or is dropped',
+      () {
+    final j = parse().bigJunctions.single;
+    const prompt = 'An der großen Kreuzung links abbiegen.';
+    // Named 70 m ahead: the 40 m prompt would interrupt and only repeats.
+    final state = BigJunctionGuidance()..reset([j]);
+    state.announcedWithTurn(j, 70);
+    expect(state.announce(j, 60, english: false), isNull);
+    expect(state.announce(j, 40, english: false), isNull);
+    expect(state.announce(j, 15, english: false), isNull);
+    // Switching voice guidance on again still answers at once.
+    expect(state.announce(j, 15, english: false, repeat: true), prompt);
+    // A turn right after the crossing is new information: later, not never.
+    state.reset([j]);
+    state.announcedWithTurn(j, 70);
+    expect(state.announce(j, 40, english: false, addsTurn: true), isNull);
+    expect(state.announce(j, 20, english: false, addsTurn: true), prompt);
+    expect(state.announce(j, 15, english: false, addsTurn: true), isNull);
+    // Named long before: the reminder remains.
+    state.reset([j]);
+    state.announcedWithTurn(j, 100);
+    expect(state.announce(j, 40, english: false), prompt);
+  });
+
   test(
       'inside state needs observed approach, ignores duplicate fixes and boundary jitter',
       () {
